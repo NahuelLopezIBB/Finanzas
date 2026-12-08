@@ -10,6 +10,7 @@ import { renderMovimientos } from './ui/movimientos.js';
 import { renderAhorro } from './ui/ahorro.js';
 import { renderReportes } from './ui/reportes.js';
 import { renderTarjetas } from './ui/tarjetas.js';
+import { renderPatrimonio } from './ui/patrimonio.js';
 import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
 
 const PESTAÑAS = {
@@ -19,6 +20,7 @@ const PESTAÑAS = {
   ajustes: { titulo: 'Ajustes', render: renderAjustes },
   reportes: { titulo: 'Reportes', render: renderReportes, pestaña: 'movimientos' }, // pantallas secundarias
   tarjetas: { titulo: 'Tarjetas', render: renderTarjetas, pestaña: 'inicio' },
+  patrimonio: { titulo: 'Patrimonio', render: renderPatrimonio, pestaña: 'ahorro' },
 };
 
 // Atajos del manifest (mantener apretado el ícono): abren directo el formulario.

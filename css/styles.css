@@ -533,3 +533,11 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .tarjeta > .botones-cuenta, .pendiente > .botones-cuenta { padding-left: 0; margin-top: 12px; }
 .pendiente > .botones-cuenta { padding-left: 64px; margin-top: 0; }
+
+/* ---------- Patrimonio ---------- */
+.lista-patrimonio { margin-top: 8px; }
+.linea-patrimonio { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--borde); }
+.grilla-ipc { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.campo-ipc { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; flex-wrap: wrap; }
+.campo-ipc > span:first-child { flex: 1 0 100%; text-transform: capitalize; color: var(--texto-suave); }
+.campo-ipc input { flex: 1; min-width: 0; min-height: 40px; }

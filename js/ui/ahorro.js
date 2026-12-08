@@ -24,7 +24,8 @@ export async function renderAhorro() {
     return h('section', { class: 'tarjeta' },
       h('h2', {}, 'Ahorro'),
       h('p', {}, 'Todavía no hay cuentas de ahorro. Editá una cuenta en Ajustes y tildá "Mostrar en la pestaña Ahorro".'),
-      h('a', { class: 'btn bloque', href: '#ajustes' }, 'Ir a Ajustes'));
+      h('a', { class: 'btn bloque', href: '#ajustes' }, 'Ir a Ajustes'),
+      h('a', { class: 'btn secundario bloque', href: '#patrimonio' }, '🏦 Patrimonio total e inflación'));
   }
 
   const saldos = saldosPorCuenta(ahorro, movimientos);
@@ -32,6 +33,7 @@ export async function renderAhorro() {
   for (const c of ahorro) totales[c.moneda] += saldos[c.id];
 
   return h('div', {},
+    h('a', { class: 'btn secundario bloque', href: '#patrimonio', estilo: { 'margin-bottom': '12px' } }, '🏦 Patrimonio total e inflación'),
     tarjetaTotales(totales, tipoCambio, tipoCambioFecha),
     tarjetaCuentas(ahorro, saldos, movimientos),
     tarjetaEvolucion(ahorro, movimientos, totales, tipoCambio),

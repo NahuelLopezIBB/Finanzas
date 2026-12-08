@@ -898,3 +898,78 @@ export function validarCompra(datos, { categorias }) {
   else if (categoria.tipo !== 'gasto') errores.push('La categoría tiene que ser de gasto.');
   return errores;
 }
+
+// ---------------------------------------------------------------------------
+// Patrimonio e inflación
+// ---------------------------------------------------------------------------
+// ipc: { 'AAAA-MM': centésimas de % } (350 = 3,50 % de inflación en ese mes), cargado a mano.
+
+/** Fin de un mes 'AAAA-MM' como fecha ISO. */
+export function finDeMes(mes) {
+  return `${mes}-${String(diasDelMes(mes)).padStart(2, '0')}`;
+}
+
+/**
+ * Patrimonio actual: saldos de las cuentas activas por moneda, menos la deuda de tarjetas
+ * (`deuda`: { ARS, USD }, cuotas futuras incluidas). Los totales convertidos usan el tipo de cambio de
+ * referencia y son null si falta y hay saldo en la otra moneda.
+ */
+export function patrimonioActual(cuentas, movimientos, tipoCambio, deuda = { ARS: 0, USD: 0 }) {
+  const activas = cuentasActivas(cuentas);
+  const bruto = { ARS: 0, USD: 0 };
+  for (const c of activas) bruto[c.moneda] += saldoCuenta(c, movimientos);
+  const neto = { ARS: bruto.ARS - (deuda.ARS ?? 0), USD: bruto.USD - (deuda.USD ?? 0) };
+  const aARS = neto.USD === 0 ? 0 : convertir(neto.USD, 'USD', tipoCambio);
+  const aUSD = neto.ARS === 0 ? 0 : convertir(neto.ARS, 'ARS', tipoCambio);
+  return {
+    bruto, deuda: { ARS: deuda.ARS ?? 0, USD: deuda.USD ?? 0 }, neto,
+    totalARS: aARS === null ? null : neto.ARS + aARS,
+    totalUSD: aUSD === null ? null : neto.USD + aUSD,
+  };
+}
+
+/**
+ * Patrimonio en pesos al final de cada uno de los últimos `meses` meses (el último, el mes en curso, se
+ * calcula a hoy). Los dólares se valúan al tipo de cambio de referencia actual. Una cuenta cuenta desde
+ * su fecha de saldo inicial. Devuelve [{ mes, fecha, ars }] o null si hay dólares y falta el tipo de cambio.
+ */
+export function patrimonioPorMes(cuentas, movimientos, { tipoCambio, hoyISO, meses = 12 }) {
+  const activas = cuentasActivas(cuentas);
+  if (activas.some((c) => c.moneda === 'USD') && !(tipoCambio > 0)) return null;
+  const mesActual = hoyISO.slice(0, 7);
+  const serie = [];
+  for (let i = meses - 1; i >= 0; i--) {
+    const mes = sumarMeses(mesActual, -i);
+    const fecha = mes === mesActual ? hoyISO : finDeMes(mes);
+    let ars = 0;
+    for (const c of activas) {
+      if (c.fechaSaldoInicial > fecha) continue;
+      const saldo = saldoCuenta(c, movimientos, { hasta: fecha });
+      ars += c.moneda === 'ARS' ? saldo : convertir(saldo, 'USD', tipoCambio);
+    }
+    serie.push({ mes, fecha, ars });
+  }
+  return serie;
+}
+
+/**
+ * Agrega a cada punto `real`: su valor expresado en pesos del mes en curso, aplicando la inflación de los
+ * meses posteriores. Los meses sin dato cuentan como 0 % y se devuelven en `faltantes`.
+ * Devuelve { puntos: [{ ...punto, real }], faltantes: ['AAAA-MM', ...], variacionReal } donde
+ * variacionReal es la variación real (en %, entero) entre el primer y el último punto, o null.
+ */
+export function ajustarPorInflacion(serie, ipc, mesActual) {
+  const faltantes = new Set();
+  const puntos = serie.map((p) => {
+    let factor = 1;
+    for (let mes = sumarMeses(p.mes, 1); mes <= mesActual; mes = sumarMeses(mes, 1)) {
+      if (ipc?.[mes] == null) faltantes.add(mes);
+      else factor *= 1 + ipc[mes] / 10000;
+    }
+    return { ...p, real: Math.round(p.ars * factor) };
+  });
+  const primero = puntos[0];
+  const ultimo = puntos[puntos.length - 1];
+  const variacionReal = primero && primero.real > 0 ? Math.round(((ultimo.real - primero.real) * 100) / primero.real) : null;
+  return { puntos, faltantes: [...faltantes].sort(), variacionReal };
+}
