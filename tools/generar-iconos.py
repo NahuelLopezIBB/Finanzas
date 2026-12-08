@@ -7,8 +7,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 RAIZ = Path(__file__).resolve().parent.parent / "icons"
-VERDE = (15, 118, 110, 255)       # #0f766e
-VERDE_OSCURO = (10, 84, 78, 255)
+VERDE = (10, 31, 68, 255)         # #0a1f44 (azul marino)
+VERDE_OSCURO = (31, 94, 255, 255)  # azul de acento (aro)
 BLANCO = (255, 255, 255, 255)
 FUENTE = "C:/Windows/Fonts/segoeuib.ttf"
 
