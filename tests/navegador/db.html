@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Prueba de db.js</title></head>
+<body>
+<pre id="resultado">corriendo…</pre>
+<script type="module">
+// Prueba de integración de db.js contra IndexedDB real.
+// Se corre con: node tests/navegador/correr.mjs http://localhost:8001/tests/navegador/db.html
+// (con el servidor local andando). El resultado queda en #resultado.
+import * as db from '../../js/db.js';
+
+const log = [];
+let fallos = 0;
+function ok(condicion, mensaje) {
+  log.push(`${condicion ? 'OK   ' : 'FALLÓ'} ${mensaje}`);
+  if (!condicion) fallos++;
+}
+
+try {
+  // Primer arranque
+  ok((await db.inicializarSiHaceFalta()) === true, 'primer arranque crea categorías');
+  ok((await db.inicializarSiHaceFalta()) === false, 'segundo arranque no las vuelve a crear');
+  const cats = await db.listar('categorias');
+  ok(cats.length === 21, `hay 21 categorías por defecto (hay ${cats.length})`);
+  ok(cats.every((c) => c.id && c.creadoEn && c.modificadoEn && c.borrado === false), 'categorías con id/fechas/borrado');
+  ok((await db.leerConfig('schemaVersion')) === 1, 'schemaVersion guardado');
+
+  // CRUD con borrado lógico
+  const c = await db.crear('cuentas', { nombre: 'Galicia', moneda: 'ARS', tipo: 'banco', saldoInicial: 100000 });
+  ok((await db.obtener('cuentas', c.id)).nombre === 'Galicia', 'crear y obtener');
+  const c2 = await db.actualizar('cuentas', c.id, { nombre: 'Galicia pesos' });
+  ok(c2.nombre === 'Galicia pesos' && c2.creadoEn === c.creadoEn && c2.modificadoEn >= c.modificadoEn, 'actualizar');
+  await db.borrar('cuentas', c.id);
+  ok((await db.listar('cuentas')).length === 0, 'borrado lógico: no aparece en listar');
+  ok((await db.listar('cuentas', { incluirBorrados: true })).length === 1, 'borrado lógico: el registro sigue en la base');
+  ok((await db.obtener('cuentas', c.id)).borrado === true, 'obtener devuelve el borrado');
+  await db.restaurar('cuentas', c.id);
+  ok((await db.listar('cuentas')).length === 1, 'restaurar');
+
+  // Lote atómico: si una operación falla, no se guarda ninguna
+  let fallo = false;
+  try {
+    await db.guardarLote([
+      { store: 'cuentas', accion: 'crear', datos: { nombre: 'Fantasma', moneda: 'ARS' } },
+      { store: 'cuentas', accion: 'actualizar', id: 'no-existe', datos: { nombre: 'x' } },
+    ]);
+  } catch { fallo = true; }
+  ok(fallo, 'el lote con una operación inválida falla');
+  ok((await db.listar('cuentas', { incluirBorrados: true })).every((x) => x.nombre !== 'Fantasma'), 'el lote fallido no guardó nada');
+
+  // Lote válido en varias colecciones
+  const [m, cfg] = await db.guardarLote([
+    { store: 'movimientos', accion: 'crear', datos: { tipo: 'gasto', fecha: '2026-12-08', monto: 5000, cuentaOrigenId: c.id } },
+    { store: 'config', accion: 'poner', datos: { clave: 'tipoCambioReferencia', valor: 121550 } },
+  ]);
+  ok(m.id && cfg.valor === 121550, 'lote en varias colecciones');
+  ok((await db.leerConfig('tipoCambioReferencia')) === 121550, 'config se lee');
+  ok((await db.leerConfig('noExiste', 'x')) === 'x', 'config con valor por defecto');
+  await db.guardarConfig('ultimoRespaldo', '2026-12-08');
+  ok((await db.leerConfig('ultimoRespaldo')) === '2026-12-08', 'guardarConfig');
+
+  // Volcado y reemplazo total (ida y vuelta)
+  const antes = await db.exportarTodo();
+  await db.borrar('movimientos', m.id);
+  await db.reemplazarTodo(antes);
+  const despues = await db.exportarTodo();
+  const ordenar = (d) => JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, [...v].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))])));
+  ok(ordenar(antes) === ordenar(despues), 'exportarTodo → reemplazarTodo deja los mismos datos');
+  ok((await db.obtener('movimientos', m.id)).borrado === false, 'el reemplazo restauró el estado exportado');
+
+  // Reemplazo con datos vacíos
+  await db.reemplazarTodo({ cuentas: [], categorias: [], movimientos: [], config: [] });
+  ok((await db.listar('categorias')).length === 0, 'reemplazo con datos vacíos limpia todo');
+  ok((await db.inicializarSiHaceFalta()) === false, 'después de reemplazar no se vuelven a crear las categorías por defecto');
+} catch (error) {
+  ok(false, `excepción: ${error?.stack ?? error}`);
+}
+
+document.getElementById('resultado').textContent = `${fallos === 0 ? 'TODO OK' : `FALLARON ${fallos}`}\n${log.join('\n')}`;
+</script>
+</body></html>

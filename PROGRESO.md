@@ -11,7 +11,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 
 - [x] **0. Base**: git, esqueleto HTML/CSS, navegación por pestañas.
 - [x] **1. Lógica pura con tests** (`formato.js`, `modelo.js`): 38 tests pasando.
-- [ ] 2. Datos (`db.js`, migraciones, categorías por defecto).
+- [x] **2. Datos** (`db.js`, `registros.js`, `defaults.js`): migraciones, borrado lógico, lotes atómicos y 21 categorías por defecto.
 - [ ] 3. Ajustes: cuentas y categorías.
 - [ ] 4. Inicio y carga rápida (gasto / ingreso, deshacer).
 - [ ] 5. Transferencias y cambio US$/$.
@@ -37,3 +37,9 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Campo extra `actualizacion: true`** en los movimientos creados desde "Actualizar saldo". Sirve para saber en qué fechas se actualizó cada cuenta y calcular el rendimiento implícito. Si la diferencia es 0 se guarda igual un `interes` de monto 0 con esa marca (es el único caso en que el monto 0 es válido).
 - **Rendimiento implícito (TNA):** método de Dietz modificado. Rendimiento del período dividido por el capital promedio (saldo al inicio más aportes y retiros ponderados por días). TNA = tasa del período × 365 / días. También se calcula la TEA.
 - **Categorías en la grilla:** orden por cantidad de usos en los últimos 90 días, luego por uso más reciente y por último por `orden`.
+- **Datos:** stores `cuentas`, `categorias`, `movimientos` (con índice por `fecha`) y `config` (pares clave/valor). El número de versión de IndexedDB es el `schemaVersion`; también queda guardado en `config`. Las migraciones están en `db.js` y `SCHEMA_VERSION` en `registros.js`.
+- **Operaciones múltiples** (reasignar categorías, deshacer, etc.) usan `guardarLote`: una sola transacción, todo o nada.
+- **Categorías por defecto** (se crean una vez, marca `inicializado` en `config`):
+  - Gastos (16): Supermercado 🛒, Comida afuera 🍔, Transporte 🚌, Auto y nafta ⛽, Alquiler y expensas 🏠, Servicios 💡, Internet y celular 📱, Salud 💊, Educación 📚, Ropa 👕, Salidas y ocio 🎉, Suscripciones 📺, Regalos 🎁, Mascotas 🐶, Impuestos y tasas 🧾, Otros gastos 🧩.
+  - Ingresos (5): Sueldo 💰, Changas y extras 💼, Reintegros ↩️, Regalos recibidos 🎁, Otros ingresos ➕.
+- **Puerto 8000:** había otro `http.server` ocupándolo (no era mío), así que mis pruebas usan el 8001.

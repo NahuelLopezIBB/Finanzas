@@ -1,5 +1,7 @@
 // Arranque de la app y navegación entre pestañas.
 
+import { inicializarSiHaceFalta } from './db.js';
+
 const PESTAÑAS = {
   inicio: { titulo: 'Inicio' },
   movimientos: { titulo: 'Movimientos' },
@@ -27,5 +29,16 @@ function mostrar() {
   vista.innerHTML = `<p class="vacio">${PESTAÑAS[nombre].titulo}: próximamente.</p>`;
 }
 
-window.addEventListener('hashchange', mostrar);
-mostrar();
+async function arrancar() {
+  try {
+    await inicializarSiHaceFalta(); // crea las categorías por defecto la primera vez
+  } catch (error) {
+    console.error(error);
+    vista.innerHTML = '<p class="vacio">No se pudo abrir la base de datos del teléfono. Probá cerrar y volver a abrir la app.</p>';
+    return;
+  }
+  window.addEventListener('hashchange', mostrar);
+  mostrar();
+}
+
+arrancar();
