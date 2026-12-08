@@ -8,6 +8,7 @@ import {
 import { ETIQUETA_MONEDA, ETIQUETA_TIPO_CUENTA, EMOJI_TIPO_CUENTA } from './etiquetas.js';
 import { refrescarVista } from './navegacion.js';
 import { seccionRespaldo } from './respaldoUI.js';
+import { seccionRecurrentes } from './recurrentesUI.js';
 import * as db from '../db.js';
 import { PALETA_COLORES } from '../defaults.js';
 import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput } from '../formato.js';
@@ -17,18 +18,20 @@ import {
 } from '../modelo.js';
 
 export async function renderAjustes() {
-  const [cuentas, categorias, movimientos, tipoCambio, tipoCambioFecha, ultimoRespaldo] = await Promise.all([
+  const [cuentas, categorias, movimientos, recurrentes, tipoCambio, tipoCambioFecha, ultimoRespaldo] = await Promise.all([
     db.listar('cuentas'),
     db.listar('categorias'),
     db.listar('movimientos'),
+    db.listar('recurrentes'),
     db.leerConfig('tipoCambioReferencia'),
     db.leerConfig('tipoCambioFecha'),
     db.leerConfig('ultimoRespaldo'),
   ]);
-  const ctx = { cuentas, categorias, movimientos };
+  const ctx = { cuentas, categorias, movimientos, recurrentes };
   return h('div', {},
     seccionCuentas(ctx),
     seccionCategorias(ctx),
+    seccionRecurrentes(ctx),
     seccionTipoCambio(tipoCambio, tipoCambioFecha),
     seccionRespaldo(ultimoRespaldo));
 }

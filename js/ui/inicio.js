@@ -7,6 +7,7 @@ import { abrirFormularioMovimiento } from './formMovimiento.js';
 import { abrirActualizarSaldo, abrirRegistrarInteres, textoRendimiento } from './formSaldo.js';
 import { ETIQUETA_MONEDA } from './etiquetas.js';
 import { avisoDeRespaldo } from './respaldoUI.js';
+import { tarjetaRecurrentes } from './recurrentesUI.js';
 import * as db from '../db.js';
 import { formatearMonto, hoy, mesDe, nombreMes } from '../formato.js';
 import {
@@ -15,10 +16,10 @@ import {
 } from '../modelo.js';
 
 export async function renderInicio() {
-  const [cuentas, categorias, movimientos, ultimoRespaldo] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.leerConfig('ultimoRespaldo'),
+  const [cuentas, categorias, movimientos, recurrentes, ultimoRespaldo] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('recurrentes'), db.leerConfig('ultimoRespaldo'),
   ]);
-  const ctx = { cuentas, categorias, movimientos };
+  const ctx = { cuentas, categorias, movimientos, recurrentes };
   const activas = cuentasActivas(cuentas);
   const saldos = saldosPorCuenta(cuentas, movimientos);
   const totales = totalesPorMoneda(cuentas, saldos);
@@ -26,6 +27,7 @@ export async function renderInicio() {
   return h('div', {},
     avisoDeRespaldo({ ultimoRespaldo, hayDatos: cuentas.length > 0 || movimientos.length > 0 }),
     botonesRapidos(),
+    tarjetaRecurrentes(ctx),
     activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, movimientos)),
     tarjetaPresupuestos(ctx),
     ultimosMovimientos(ctx));

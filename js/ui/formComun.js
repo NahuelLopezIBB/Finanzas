@@ -25,13 +25,14 @@ export function grillaCategorias(categorias, valor) {
 }
 
 /** Crea o actualiza el movimiento, cierra la hoja y avisa (al crear, con "Deshacer"). */
-export async function persistir({ datos, movimiento, cerrar, textoCreado }) {
+export async function persistir({ datos, movimiento, cerrar, textoCreado, alCrear = null }) {
   if (movimiento) {
     await db.actualizar('movimientos', movimiento.id, datos);
     cerrar();
     mostrarAviso('Cambios guardados');
   } else {
     const creado = await db.crear('movimientos', datos);
+    await alCrear?.(creado);
     cerrar();
     mostrarAviso(textoCreado, {
       accion: {

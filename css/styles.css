@@ -526,3 +526,8 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .tabla-serie { width: 100%; font-size: 0.9rem; border-collapse: collapse; }
 .tabla-serie td { padding: 4px 0; text-transform: capitalize; }
 .tabla-serie td.monto { text-align: right; text-transform: none; }
+
+/* ---------- Recurrentes ---------- */
+.pendiente { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--borde); }
+.pendiente:last-of-type { border-bottom: 0; margin-bottom: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }

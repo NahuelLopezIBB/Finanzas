@@ -727,3 +727,59 @@ export function serieMensual(movimientos, cuentas, hasta, moneda, cantidad = 6) 
   }
   return serie;
 }
+
+// ---------------------------------------------------------------------------
+// Gastos e ingresos recurrentes (y plantillas)
+// ---------------------------------------------------------------------------
+// recurrente: { nombre, tipo: 'gasto' | 'ingreso', monto, cuentaId, categoriaId, nota,
+//               diaDelMes (1–31, o null = plantilla sin recordatorio), archivada, ultimoCargado: 'AAAA-MM' | null }
+// `ultimoCargado` es el último mes para el que se cargó u omitió. Si un mes se deja pasar sin
+// atender, no se acumula: el recordatorio es siempre solo el del mes en curso.
+
+/** Cantidad de días de un mes 'AAAA-MM'. */
+export function diasDelMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return new Date(Date.UTC(a, m, 0)).getUTCDate();
+}
+
+/** Fecha de vencimiento de un recurrente en un mes ('AAAA-MM'); el día 31 en un mes corto cae el último día. */
+export function fechaDeRecurrente(recurrente, mes) {
+  const dia = Math.min(recurrente.diaDelMes, diasDelMes(mes));
+  return `${mes}-${String(dia).padStart(2, '0')}`;
+}
+
+/** Recurrentes que ya vencieron este mes y todavía no se cargaron ni omitieron: [{ recurrente, fecha }] por fecha. */
+export function recurrentesPendientes(recurrentes, hoyISO) {
+  const mes = hoyISO.slice(0, 7);
+  return recurrentes
+    .filter((r) => !r.borrado && !r.archivada && r.diaDelMes != null && (r.ultimoCargado ?? '') < mes)
+    .map((recurrente) => ({ recurrente, fecha: fechaDeRecurrente(recurrente, mes) }))
+    .filter((p) => p.fecha <= hoyISO)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.recurrente.nombre.localeCompare(b.recurrente.nombre, 'es'));
+}
+
+/** Datos del movimiento que genera un recurrente en una fecha. */
+export function movimientoDeRecurrente(r, fecha) {
+  return {
+    tipo: r.tipo, fecha, monto: r.monto, categoriaId: r.categoriaId, nota: r.nota ?? '',
+    [r.tipo === 'gasto' ? 'cuentaOrigenId' : 'cuentaDestinoId']: r.cuentaId,
+  };
+}
+
+/** Valida los datos de un recurrente. */
+export function validarRecurrente(datos, { cuentas, categorias }) {
+  const errores = [];
+  const nombre = (datos.nombre ?? '').trim();
+  if (!nombre) errores.push('Poné un nombre (por ejemplo "Alquiler").');
+  else if (nombre.length > 40) errores.push('El nombre es demasiado largo (máximo 40 letras).');
+  if (datos.tipo !== 'gasto' && datos.tipo !== 'ingreso') errores.push('Elegí si es un gasto o un ingreso.');
+  if (!Number.isSafeInteger(datos.monto) || datos.monto <= 0) errores.push('Ingresá un monto mayor a cero.');
+  if (!cuentas.some((c) => c.id === datos.cuentaId && !c.borrado)) errores.push('Elegí una cuenta.');
+  const categoria = categorias.find((c) => c.id === datos.categoriaId && !c.borrado);
+  if (!categoria) errores.push('Elegí una categoría.');
+  else if (categoria.tipo !== datos.tipo) errores.push('La categoría no corresponde al tipo elegido.');
+  if (datos.diaDelMes != null && (!Number.isInteger(datos.diaDelMes) || datos.diaDelMes < 1 || datos.diaDelMes > 31)) {
+    errores.push('El día del mes tiene que estar entre 1 y 31.');
+  }
+  return errores;
+}

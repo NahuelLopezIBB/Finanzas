@@ -23,7 +23,7 @@ const TITULOS_EDICION = { gasto: 'Editar gasto', ingreso: 'Editar ingreso' };
  * Abre el formulario de un tipo de movimiento. Con { movimiento } edita uno existente.
  * Si todavía no hay cuentas, manda a Ajustes.
  */
-export async function abrirFormularioMovimiento(tipo, { movimiento = null } = {}) {
+export async function abrirFormularioMovimiento(tipo, { movimiento = null, plantilla = null, alCrear = null } = {}) {
   const [cuentas, categorias, movimientos] = await Promise.all([
     db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'),
   ]);
@@ -33,7 +33,7 @@ export async function abrirFormularioMovimiento(tipo, { movimiento = null } = {}
     location.hash = '#ajustes';
     return;
   }
-  if (tipo === 'gasto' || tipo === 'ingreso') return formularioGastoIngreso(tipo, ctx, movimiento);
+  if (tipo === 'gasto' || tipo === 'ingreso') return formularioGastoIngreso(tipo, ctx, movimiento, { plantilla, alCrear });
   if (tipo === 'transferencia') return formularioTransferencia(ctx, movimiento);
   if (tipo === 'cambio') return formularioCambio(ctx, movimiento);
   if (tipo === 'interes' || tipo === 'ajuste') return formularioInteresAjuste(ctx, movimiento);
@@ -58,8 +58,10 @@ function selectorCuenta(cuentas, valor, alCambiar) {
 }
 
 
-function formularioGastoIngreso(tipo, ctx, movimiento) {
+/** `plantilla` precarga los campos de un movimiento nuevo (monto, cuenta, categoría, fecha, nota); `alCrear` corre al guardarlo. */
+function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCrear = null } = {}) {
   const editando = Boolean(movimiento);
+  const base = movimiento ?? plantilla;
   const activas = cuentasActivas(ctx.cuentas);
   const claveCuenta = tipo === 'gasto' ? 'cuentaOrigenId' : 'cuentaDestinoId';
 
@@ -68,7 +70,7 @@ function formularioGastoIngreso(tipo, ctx, movimiento) {
   const actualDelMov = editando && ctx.cuentas.find((c) => c.id === movimiento[claveCuenta]);
   if (actualDelMov && !cuentasOfrecidas.includes(actualDelMov)) cuentasOfrecidas.push(actualDelMov);
 
-  const cuentaInicial = movimiento?.[claveCuenta]
+  const cuentaInicial = base?.[claveCuenta]
     ?? ultimaCuentaUsada(tipo, ctx.movimientos, ctx.cuentas)
     ?? [...activas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))[0].id;
 
@@ -80,14 +82,14 @@ function formularioGastoIngreso(tipo, ctx, movimiento) {
 
   abrirHoja(editando ? TITULOS_EDICION[tipo] : TITULOS[tipo], (cerrar) => {
     const cuenta = selectorCuenta(cuentasOfrecidas, cuentaInicial, (id) => monto.ponerMoneda(monedaDe(id)));
-    const monto = campoMonto({ centavos: movimiento?.monto ?? null, moneda: monedaDe(cuentaInicial), autofocus: !editando });
+    const monto = campoMonto({ centavos: base?.monto ?? null, moneda: monedaDe(cuentaInicial), autofocus: !editando });
     monto.input.classList.add('grande');
-    const categorias = grillaCategorias(ordenadas, movimiento?.categoriaId ?? null);
+    const categorias = grillaCategorias(ordenadas, base?.categoriaId ?? null);
     const nota = h('input', {
       type: 'text', autocomplete: 'off', maxlength: 120, placeholder: 'Motivo (opcional)',
-      value: movimiento?.nota ?? '', 'aria-label': 'Motivo', enterkeyhint: 'done',
+      value: base?.nota ?? '', 'aria-label': 'Motivo', enterkeyhint: 'done',
     });
-    const fecha = h('input', { type: 'date', value: movimiento?.fecha ?? hoy(), 'aria-label': 'Fecha' });
+    const fecha = h('input', { type: 'date', value: base?.fecha ?? hoy(), 'aria-label': 'Fecha' });
     const errores = cajaErrores();
 
     async function guardar() {
@@ -103,7 +105,7 @@ function formularioGastoIngreso(tipo, ctx, movimiento) {
       if (lista.length) return errores.mostrar(lista);
 
       await persistir({
-        datos, movimiento, cerrar,
+        datos, movimiento, cerrar, alCrear,
         textoCreado: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} de ${formatearMonto(datos.monto, monedaDe(cuenta.valor()))} guardado`,
       });
     }
