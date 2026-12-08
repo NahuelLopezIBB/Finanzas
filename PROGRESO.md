@@ -18,7 +18,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - [x] **5. Transferencias y cambio US$/$**: validación de monedas, tipo de cambio implícito y cálculo del otro lado.
 - [x] **6. Intereses y "Actualizar saldo"**: diferencia en vivo, opciones según el signo, TNA implícita en la tarjeta de cada cuenta.
 - [x] **7. Movimientos**: lista por día, filtros (cuenta, categoría, tipo, mes), búsqueda en notas, resumen de gastos e ingresos, editar y borrar.
-- [ ] 8. Ahorro (gráfico SVG, tipo de cambio de referencia).
+- [x] **8. Ahorro**: total convertido con el tipo de cambio de referencia, gráfico SVG de evolución, intereses por mes y por cuenta.
 - [ ] 9. Respaldo (exportar / importar, recordatorio).
 - [ ] 10. PWA (manifest, íconos, service worker, atajos).
 
@@ -55,3 +55,4 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Actualizar saldo (etapa 6):** cada cuenta de Inicio tiene el botón "Actualizar saldo" (y "Registrar interés" salvo en efectivo). El saldo registrado se calcula hasta la fecha elegida. Con diferencia positiva se propone interés (o ajuste); con negativa no se preselecciona nada y se pregunta (pérdida, ajuste o gasto con categoría). Con diferencia cero se guarda una constancia (`interes` de monto 0 con `actualizacion: true`) para tener la fecha del período. Después de guardar, el aviso muestra la TNA implícita si hay dos actualizaciones.
 - **Editar interés/ajuste:** se puede cambiar tipo, monto (con casilla "es negativo", porque el teclado decimal no trae el signo menos), fecha y nota; la cuenta queda fija.
 - **Movimientos (etapa 7):** los filtros se recuerdan mientras la app está abierta. Se muestran de a 100 con "Mostrar más". Con algún filtro activo aparece el resumen de gastos e ingresos de lo que se ve (por moneda). La búsqueda ignora mayúsculas y tildes y mira solo la nota.
+- **Ahorro (etapa 8):** la evolución es una línea escalonada (el saldo se mantiene hasta el siguiente movimiento) y mezcla pesos y dólares con el tipo de cambio de referencia *actual* (no el histórico); sin ese tipo de cambio solo se grafica si todas las cuentas son de la misma moneda. Los movimientos con fecha futura no entran en el gráfico.

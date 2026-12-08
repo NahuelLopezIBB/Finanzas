@@ -478,3 +478,93 @@ export function resumenDeMovimientos(movimientos, cuentas) {
   }
   return resumen;
 }
+
+// ---------------------------------------------------------------------------
+// Ahorro
+// ---------------------------------------------------------------------------
+
+/** Cuentas que se muestran en la pestaña Ahorro (activas con esAhorro). */
+export function cuentasDeAhorro(cuentas) {
+  return cuentasActivas(cuentas).filter((c) => c.esAhorro);
+}
+
+/**
+ * Total ahorrado expresado en cada moneda con el tipo de cambio de referencia (centavos de peso por dólar).
+ * `totales` es { ARS, USD } en centavos. Devuelve { ars, usd } o null si no hay tipo de cambio.
+ * Es solo informativo: no genera movimientos.
+ */
+export function totalAhorroConvertido(totales, tipoCambio) {
+  if (!(tipoCambio > 0)) return null;
+  return {
+    ars: totales.ARS + convertir(totales.USD, 'USD', tipoCambio),
+    usd: totales.USD + convertir(totales.ARS, 'ARS', tipoCambio),
+  };
+}
+
+/**
+ * Intereses (movimientos `interes`, incluidas las pérdidas) por cuenta y por mes.
+ * Devuelve [{ cuenta, porMes: [{ mes, monto }] (más reciente primero), total }] en el orden de `cuentas`.
+ */
+export function interesesPorCuenta(movimientos, cuentas) {
+  return cuentas.map((cuenta) => {
+    const meses = new Map();
+    let total = 0;
+    for (const m of movimientos) {
+      if (m.borrado || m.tipo !== 'interes' || m.cuentaDestinoId !== cuenta.id || m.monto === 0) continue;
+      const mes = m.fecha.slice(0, 7);
+      meses.set(mes, (meses.get(mes) ?? 0) + m.monto);
+      total += m.monto;
+    }
+    const porMes = [...meses].map(([mes, monto]) => ({ mes, monto })).sort((a, b) => (a.mes < b.mes ? 1 : -1));
+    return { cuenta, porMes, total };
+  });
+}
+
+/**
+ * Evolución del total ahorrado: [{ fecha, total }] con un punto por cada día en que cambió algún saldo
+ * y uno final en `hasta`. Se expresa en `moneda` ('ARS' o 'USD'); si hay cuentas de la otra moneda se
+ * convierten con `tipoCambio` (si falta, devuelve null). El saldo inicial cuenta desde el primer movimiento
+ * o desde su fecha, lo que sea anterior (igual que saldoCuenta).
+ */
+export function serieAhorro(cuentasAhorro, movimientos, { moneda, tipoCambio, hasta }) {
+  if (cuentasAhorro.length === 0) return [];
+  const hayOtraMoneda = cuentasAhorro.some((c) => c.moneda !== moneda);
+  if (hayOtraMoneda && !(tipoCambio > 0)) return null;
+
+  const porId = new Map(cuentasAhorro.map((c) => [c.id, c]));
+  const eventos = []; // { fecha, moneda, delta }
+  const primeraFecha = new Map();
+  for (const m of movimientos) {
+    for (const [id, delta] of deltasDeMovimiento(m)) {
+      const c = porId.get(id);
+      if (!c) continue;
+      eventos.push({ fecha: m.fecha, moneda: c.moneda, delta });
+      if (!primeraFecha.has(id) || m.fecha < primeraFecha.get(id)) primeraFecha.set(id, m.fecha);
+    }
+  }
+  for (const c of cuentasAhorro) {
+    if (!c.saldoInicial) continue;
+    const fecha = [c.fechaSaldoInicial, primeraFecha.get(c.id)].filter(Boolean).sort()[0];
+    eventos.push({ fecha, moneda: c.moneda, delta: c.saldoInicial });
+  }
+  eventos.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+
+  const saldo = { ARS: 0, USD: 0 };
+  const total = () => {
+    if (moneda === 'ARS') return saldo.ARS + (saldo.USD ? convertir(saldo.USD, 'USD', tipoCambio) : 0);
+    return saldo.USD + (saldo.ARS ? convertir(saldo.ARS, 'ARS', tipoCambio) : 0);
+  };
+  const puntos = [];
+  for (let i = 0; i < eventos.length; i++) {
+    saldo[eventos[i].moneda] += eventos[i].delta;
+    if (i === eventos.length - 1 || eventos[i + 1].fecha !== eventos[i].fecha) {
+      if (eventos[i].fecha <= hasta) puntos.push({ fecha: eventos[i].fecha, total: total() });
+    }
+  }
+  // Movimientos futuros no cuentan: el último punto es el saldo a `hasta`.
+  if (puntos.length === 0 || puntos[puntos.length - 1].fecha < hasta) {
+    const ultimo = puntos.length ? puntos[puntos.length - 1].total : 0;
+    puntos.push({ fecha: hasta, total: ultimo });
+  }
+  return puntos;
+}

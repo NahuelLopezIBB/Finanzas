@@ -478,3 +478,65 @@ test('resumenDeMovimientos suma gastos e ingresos por moneda', () => {
   assert.deepEqual(r.ARS, { gastos: 4000, ingresos: 50000 });
   assert.deepEqual(r.USD, { gastos: 500, ingresos: 0 });
 });
+
+import { cuentasDeAhorro, totalAhorroConvertido, interesesPorCuenta, serieAhorro } from '../js/modelo.js';
+
+test('cuentasDeAhorro: activas con esAhorro', () => {
+  const cs = [
+    { id: 'a', esAhorro: true }, { id: 'b', esAhorro: false }, { id: 'c', esAhorro: true, archivada: true }, { id: 'd', esAhorro: true, borrado: true },
+  ];
+  assert.deepEqual(cuentasDeAhorro(cs).map((c) => c.id), ['a']);
+});
+
+test('totalAhorroConvertido con el tipo de cambio de referencia', () => {
+  // $ 100.000,00 y US$ 50,00 a $ 1.000,00 por dólar
+  const t = totalAhorroConvertido({ ARS: 10000000, USD: 5000 }, 100000);
+  assert.deepEqual(t, { ars: 10000000 + 5000000, usd: 5000 + 10000 });
+  assert.equal(totalAhorroConvertido({ ARS: 1, USD: 1 }, null), null);
+  assert.equal(totalAhorroConvertido({ ARS: 1, USD: 1 }, 0), null);
+});
+
+test('interesesPorCuenta: por mes y total, con pérdidas y sin ceros ni borrados', () => {
+  const cs = [{ id: 'bal' }, { id: 'otra' }];
+  const movs = [
+    { tipo: 'interes', cuentaDestinoId: 'bal', monto: 1000, fecha: '2026-11-10' },
+    { tipo: 'interes', cuentaDestinoId: 'bal', monto: 500, fecha: '2026-11-25' },
+    { tipo: 'interes', cuentaDestinoId: 'bal', monto: -200, fecha: '2026-12-01' },
+    { tipo: 'interes', cuentaDestinoId: 'bal', monto: 0, fecha: '2026-12-02', actualizacion: true },
+    { tipo: 'interes', cuentaDestinoId: 'bal', monto: 999, fecha: '2026-12-03', borrado: true },
+    { tipo: 'ajuste', cuentaDestinoId: 'bal', monto: 7777, fecha: '2026-12-04' },
+    { tipo: 'interes', cuentaDestinoId: 'otra', monto: 5, fecha: '2026-12-05' },
+  ];
+  const [bal, otra] = interesesPorCuenta(movs, cs);
+  assert.deepEqual(bal.porMes, [{ mes: '2026-12', monto: -200 }, { mes: '2026-11', monto: 1500 }]);
+  assert.equal(bal.total, 1300);
+  assert.equal(otra.total, 5);
+});
+
+test('serieAhorro: evolución del total con un punto por día con cambios', () => {
+  const cs = [
+    { id: 'a', moneda: 'ARS', saldoInicial: 100000, fechaSaldoInicial: '2026-10-01' },
+    { id: 'u', moneda: 'USD', saldoInicial: 0, fechaSaldoInicial: '2026-10-01' },
+  ];
+  const movs = [
+    { tipo: 'cambio', cuentaOrigenId: 'a', cuentaDestinoId: 'u', monto: 50000, montoDestino: 50, fecha: '2026-11-01' },
+    { tipo: 'interes', cuentaDestinoId: 'a', monto: 1000, fecha: '2026-11-15' },
+    { tipo: 'gasto', cuentaOrigenId: 'fuera', monto: 123, fecha: '2026-11-16' }, // otra cuenta: no cuenta
+    { tipo: 'ingreso', cuentaDestinoId: 'a', monto: 999999, fecha: '2027-01-01' }, // futuro: no cuenta
+  ];
+  // En ARS con 1 US$ = $ 1.000,00 (100000 centavos): 50 centavos de USD (US$ 0,50) = 500 centavos de peso
+  const enArs = serieAhorro(cs, movs, { moneda: 'ARS', tipoCambio: 100000, hasta: '2026-12-08' });
+  assert.deepEqual(enArs, [
+    { fecha: '2026-10-01', total: 100000 },
+    { fecha: '2026-11-01', total: 50000 + 50000 }, // 50.000 ARS + US$ 0,50 → 50.000 ARS
+    { fecha: '2026-11-15', total: 51000 + 50000 },
+    { fecha: '2026-12-08', total: 51000 + 50000 },
+  ]);
+  const enUsd = serieAhorro(cs, movs, { moneda: 'USD', tipoCambio: 100000, hasta: '2026-12-08' });
+  assert.equal(enUsd[0].total, 100); // $ 1.000,00 / $ 1.000,00 por dólar = US$ 1,00 = 100 centavos
+  assert.equal(serieAhorro(cs, movs, { moneda: 'ARS', hasta: '2026-12-08' }), null, 'sin tipo de cambio no se puede combinar');
+  assert.deepEqual(serieAhorro([cs[0]], [], { moneda: 'ARS', hasta: '2026-12-08' }), [
+    { fecha: '2026-10-01', total: 100000 }, { fecha: '2026-12-08', total: 100000 },
+  ], 'una sola moneda no necesita tipo de cambio');
+  assert.deepEqual(serieAhorro([], movs, { moneda: 'ARS', hasta: '2026-12-08' }), []);
+});

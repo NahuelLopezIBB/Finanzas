@@ -28,3 +28,17 @@ export function h(etiqueta, props = {}, ...hijos) {
   for (const [clave, valor] of propiedades) el[clave] = valor;
   return el;
 }
+
+/** Igual que h() pero para elementos SVG (hace falta el espacio de nombres). */
+export function s(etiqueta, props = {}, ...hijos) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', etiqueta);
+  for (const [clave, valor] of Object.entries(props ?? {})) {
+    if (valor == null || valor === false) continue;
+    el.setAttribute(clave === 'class' ? 'class' : clave, valor);
+  }
+  for (const hijo of hijos.flat(Infinity)) {
+    if (hijo == null || hijo === false) continue;
+    el.append(hijo instanceof Node ? hijo : String(hijo));
+  }
+  return el;
+}

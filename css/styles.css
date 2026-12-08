@@ -443,3 +443,22 @@ details.archivadas summary { padding: 10px 0; color: var(--texto-suave); cursor:
 .fila-resumen .ayuda { margin: 0; }
 .resumen-filtro { margin: 0 0 10px; font-size: 0.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .resumen-filtro:empty { display: none; }
+
+/* ---------- Ahorro ---------- */
+
+.equivalente { margin: 4px 0; }
+.grafico { display: block; width: 100%; height: auto; margin: 8px 0 4px; }
+.g-eje { stroke: var(--borde); stroke-width: 1; }
+.g-linea { fill: none; stroke: var(--primario); stroke-width: 2; stroke-linejoin: round; }
+.g-area { fill: var(--primario); opacity: 0.14; stroke: none; }
+.g-punto { fill: var(--primario); }
+.g-texto { fill: var(--texto-suave); font-size: 10px; }
+.g-fuerte { fill: var(--texto); font-weight: 700; }
+.intereses-cuenta + .intereses-cuenta { margin-top: 6px; }
+.meses { margin: 0; padding: 0; list-style: none; }
+.meses li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--borde); font-variant-numeric: tabular-nums; }
+.meses li:last-child { border-bottom: 0; }
+.meses li.ayuda { color: var(--texto-suave); font-size: 0.8rem; }
+.tarjeta .segmentado { margin-bottom: 8px; }
+
+a:not(.btn):not([data-tab]) { color: var(--primario); }
