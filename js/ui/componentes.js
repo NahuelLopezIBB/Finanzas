@@ -133,7 +133,7 @@ export function cajaErrores() {
 
 /** Fila tocable con emoji de color, título, detalle y contenido a la derecha. */
 export function fila({ emoji, color, titulo, detalle = null, etiqueta = null, derecha = null, alTocar }) {
-  return h('button', { class: 'fila', type: 'button', onclick: alTocar },
+  return h(alTocar ? 'button' : 'div', { class: 'fila', type: alTocar ? 'button' : null, onclick: alTocar },
     h('span', { class: 'chip-emoji', estilo: { '--color': color ? `${color}33` : 'var(--superficie-2)' } }, emoji),
     h('span', { class: 'texto' },
       h('span', { class: 'titulo' }, titulo, etiqueta && h('span', { class: 'etiqueta-chica' }, etiqueta)),

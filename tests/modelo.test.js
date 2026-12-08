@@ -411,3 +411,17 @@ test('movimientos por cuenta / categoría y categorías para reasignar', () => {
   const cats = [...categorias, { id: 'arch', nombre: 'Vieja', tipo: 'gasto', archivada: true }];
   assert.deepEqual(categoriasParaReasignar(cats, categorias[0]).map((c) => c.id), ['super', 'bondi']);
 });
+
+import { ordenarRecientesPrimero } from '../js/modelo.js';
+
+test('ordenarRecientesPrimero: por fecha, luego por creación, sin borrados', () => {
+  const movs = [
+    { id: 'a', fecha: '2026-12-01', creadoEn: '2026-12-01T10:00:00Z' },
+    { id: 'b', fecha: '2026-12-05', creadoEn: '2026-12-05T09:00:00Z' },
+    { id: 'c', fecha: '2026-12-05', creadoEn: '2026-12-05T11:00:00Z' },
+    { id: 'd', fecha: '2026-12-07', creadoEn: '2026-12-07T08:00:00Z', borrado: true },
+    { id: 'e', fecha: '2026-11-30', creadoEn: '2026-12-08T08:00:00Z' }, // cargado después pero de una fecha vieja
+  ];
+  assert.deepEqual(ordenarRecientesPrimero(movs).map((m) => m.id), ['c', 'b', 'a', 'e']);
+  assert.equal(movs.length, 5, 'no modifica el array original');
+});

@@ -417,3 +417,14 @@ export function validarCategoria(datos, { categorias, idActual = null }) {
   if (existente && existente.tipo !== datos.tipo) errores.push('No se puede cambiar el tipo de una categoría.');
   return errores;
 }
+
+// ---------------------------------------------------------------------------
+// Listados
+// ---------------------------------------------------------------------------
+
+/** Movimientos no borrados, del más reciente al más viejo (por fecha y, a igual fecha, por creación). */
+export function ordenarRecientesPrimero(movimientos) {
+  return movimientos
+    .filter((m) => !m.borrado)
+    .sort((a, b) => (b.fecha > a.fecha ? 1 : b.fecha < a.fecha ? -1 : (b.creadoEn ?? '') > (a.creadoEn ?? '') ? 1 : (b.creadoEn ?? '') < (a.creadoEn ?? '') ? -1 : 0));
+}

@@ -4,15 +4,20 @@ import { inicializarSiHaceFalta } from './db.js';
 import { h } from './ui/dom.js';
 import { alRefrescar } from './ui/navegacion.js';
 import { renderAjustes } from './ui/ajustes.js';
+import { renderInicio } from './ui/inicio.js';
+import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
 
 const marcador = (texto) => async () => h('p', { class: 'vacio' }, `${texto}: próximamente.`);
 
 const PESTAÑAS = {
-  inicio: { titulo: 'Inicio', render: marcador('Inicio') },
+  inicio: { titulo: 'Inicio', render: renderInicio },
   movimientos: { titulo: 'Movimientos', render: marcador('Movimientos') },
   ahorro: { titulo: 'Ahorro', render: marcador('Ahorro') },
   ajustes: { titulo: 'Ajustes', render: renderAjustes },
 };
+
+// Atajos del manifest (mantener apretado el ícono): abren directo el formulario.
+const ATAJOS = { gasto: 'gasto', ingreso: 'ingreso' };
 
 const vista = document.getElementById('vista');
 const titulo = document.getElementById('titulo-vista');
@@ -20,7 +25,16 @@ let numeroDeDibujo = 0;
 
 function pestañaActual() {
   const nombre = location.hash.replace('#', '');
+  if (nombre in ATAJOS) return 'inicio';
   return nombre in PESTAÑAS ? nombre : 'inicio';
+}
+
+/** Si la URL es un atajo (#gasto, #ingreso), vuelve a #inicio y abre el formulario. */
+function atenderAtajo() {
+  const atajo = ATAJOS[location.hash.replace('#', '')];
+  if (!atajo) return;
+  history.replaceState(null, '', '#inicio');
+  abrirFormularioMovimiento(atajo);
 }
 
 async function mostrar() {
@@ -37,6 +51,7 @@ async function mostrar() {
   try {
     const contenido = await pestaña.render();
     if (mio === numeroDeDibujo) vista.replaceChildren(contenido);
+    atenderAtajo();
   } catch (error) {
     console.error(error);
     if (mio === numeroDeDibujo) vista.replaceChildren(h('p', { class: 'vacio' }, 'No se pudo mostrar esta pantalla. Probá recargar la app.'));
