@@ -22,7 +22,7 @@ try {
   const cats = await db.listar('categorias');
   ok(cats.length === 21, `hay 21 categorías por defecto (hay ${cats.length})`);
   ok(cats.every((c) => c.id && c.creadoEn && c.modificadoEn && c.borrado === false), 'categorías con id/fechas/borrado');
-  ok((await db.leerConfig('schemaVersion')) === 1, 'schemaVersion guardado');
+  ok((await db.leerConfig('schemaVersion')) === 2, 'schemaVersion guardado');
 
   // CRUD con borrado lógico
   const c = await db.crear('cuentas', { nombre: 'Galicia', moneda: 'ARS', tipo: 'banco', saldoInicial: 100000 });

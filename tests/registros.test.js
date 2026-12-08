@@ -42,8 +42,8 @@ test('borrado lógico y restauración', () => {
 });
 
 test('constantes del esquema', () => {
-  assert.equal(SCHEMA_VERSION, 1);
-  assert.deepEqual(COLECCIONES, ['cuentas', 'categorias', 'movimientos']);
+  assert.equal(SCHEMA_VERSION, 2);
+  assert.deepEqual(COLECCIONES, ['cuentas', 'categorias', 'movimientos', 'recurrentes', 'tarjetas', 'comprasTarjeta']);
 });
 
 test('categorías por defecto: cantidades, campos y orden', () => {

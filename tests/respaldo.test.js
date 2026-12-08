@@ -28,17 +28,21 @@ function datosDeEjemplo() {
   ];
   const config = [
     { clave: 'inicializado', valor: true },
-    { clave: 'schemaVersion', valor: 1 },
+    { clave: 'schemaVersion', valor: 2 },
     { clave: 'tipoCambioReferencia', valor: 121550 },
     { clave: 'tipoCambioFecha', valor: '2026-12-05' },
   ];
-  return { cuentas: [gal, usd, vieja], categorias, movimientos, config };
+  const recurrentes = [nuevoRegistro({ nombre: 'Alquiler', monto: 40000000, cuentaOrigenId: gal.id, categoriaId: gasto.id, diaDelMes: 5 }, t)];
+  const tarjetas = [nuevoRegistro({ nombre: 'Visa', cuentaPagoId: gal.id, diaCierre: 25, diaVencimiento: 5 }, t)];
+  const comprasTarjeta = [nuevoRegistro({ tarjetaId: tarjetas[0].id, fecha: '2026-12-02', monto: 90000, cuotas: 3, categoriaId: gasto.id, nota: '' }, t)];
+  return { cuentas: [gal, usd, vieja], categorias, movimientos, recurrentes, tarjetas, comprasTarjeta, config };
 }
 
 const ordenar = (filas) => JSON.stringify({
   cuentas: [...filas.cuentas].sort((a, b) => a.id.localeCompare(b.id)),
   categorias: [...filas.categorias].sort((a, b) => a.id.localeCompare(b.id)),
   movimientos: [...filas.movimientos].sort((a, b) => a.id.localeCompare(b.id)),
+  recurrentes: filas.recurrentes, tarjetas: filas.tarjetas, comprasTarjeta: filas.comprasTarjeta,
   config: [...filas.config].sort((a, b) => a.clave.localeCompare(b.clave)),
 });
 
@@ -68,7 +72,7 @@ test('exportar dos veces seguidas es estable (ida, vuelta y otra ida dan lo mism
 test('el respaldo trae app, schemaVersion y la fecha de exportación', () => {
   const r = construirRespaldo(datosDeEjemplo(), new Date('2026-12-08T15:00:00.000Z'));
   assert.equal(r.app, 'finanzas');
-  assert.equal(r.schemaVersion, 1);
+  assert.equal(r.schemaVersion, 2);
   assert.equal(r.exportadoEn, '2026-12-08T15:00:00.000Z');
   assert.equal(nombreArchivo('2026-12-08'), 'finanzas-2026-12-08.json');
 });
@@ -124,4 +128,14 @@ test('recordatorio: más de 7 días desde el último respaldo', () => {
   assert.equal(caso('2026-12-08', '2026-12-08'), false);
   assert.equal(caso(null, '2026-12-08'), true, 'nunca hubo respaldo y hay datos');
   assert.equal(caso(null, '2026-12-08', false), false, 'sin datos no hay nada que respaldar');
+});
+
+test('un respaldo de la versión 1 se importa y recibe las colecciones nuevas vacías', () => {
+  const v1 = JSON.parse(serializarRespaldo(construirRespaldo(datosDeEjemplo())));
+  v1.schemaVersion = 1;
+  delete v1.datos.recurrentes; delete v1.datos.tarjetas; delete v1.datos.comprasTarjeta;
+  const leido = leerRespaldo(JSON.stringify(v1));
+  assert.equal(leido.ok, true, JSON.stringify(leido.errores));
+  assert.equal(leido.respaldo.schemaVersion, 2);
+  assert.deepEqual([leido.respaldo.datos.recurrentes, leido.respaldo.datos.tarjetas, leido.respaldo.datos.comprasTarjeta], [[], [], []]);
 });

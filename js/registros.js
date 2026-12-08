@@ -5,10 +5,13 @@
 // Esto facilita fusionar datos de dos dispositivos en el futuro (CLAUDE.md, sección 8).
 
 /** Versión del esquema de datos. Tiene que coincidir con la cantidad de migraciones de db.js. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Colecciones con registros completos (la configuración vive aparte, como clave/valor). */
-export const COLECCIONES = ['cuentas', 'categorias', 'movimientos'];
+export const COLECCIONES = ['cuentas', 'categorias', 'movimientos', 'recurrentes', 'tarjetas', 'comprasTarjeta'];
+
+/** Colecciones agregadas después de la versión 1 (pueden faltar en respaldos viejos). */
+export const COLECCIONES_OPCIONALES = ['recurrentes', 'tarjetas', 'comprasTarjeta'];
 
 /** Registro nuevo: agrega id, fechas de auditoría y borrado = false. */
 export function nuevoRegistro(datos, ahora = new Date()) {

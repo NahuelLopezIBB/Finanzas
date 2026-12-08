@@ -1,7 +1,7 @@
 // Única capa de acceso a IndexedDB. Ningún otro archivo toca IndexedDB directamente.
 //
 // Stores:
-//  - cuentas, categorias, movimientos: registros completos (ver registros.js), clave `id`.
+//  - cuentas, categorias, movimientos, recurrentes, tarjetas, comprasTarjeta: registros completos (ver registros.js), clave `id`.
 //  - config: pares { clave, valor } (tipo de cambio de referencia, último respaldo, etc.).
 //
 // El borrado es siempre lógico (borrado = true). `listar` oculta los borrados por defecto.
@@ -26,6 +26,12 @@ const MIGRACIONES = [
     const movimientos = db.createObjectStore('movimientos', { keyPath: 'id' });
     movimientos.createIndex('fecha', 'fecha');
     db.createObjectStore('config', { keyPath: 'clave' });
+  },
+  // 1 → 2: gastos recurrentes, tarjetas de crédito y sus compras (sección 4.9)
+  (db) => {
+    db.createObjectStore('recurrentes', { keyPath: 'id' });
+    db.createObjectStore('tarjetas', { keyPath: 'id' });
+    db.createObjectStore('comprasTarjeta', { keyPath: 'id' });
   },
 ];
 

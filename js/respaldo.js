@@ -5,7 +5,7 @@
 //   { app: 'finanzas', schemaVersion, exportadoEn, datos: { cuentas: [], categorias: [], movimientos: [], config: {} } }
 // Incluye también los registros borrados (borrado lógico) para poder fusionar datos en el futuro.
 
-import { SCHEMA_VERSION } from './registros.js';
+import { SCHEMA_VERSION, COLECCIONES_OPCIONALES } from './registros.js';
 import { MONEDAS, TIPOS_MOVIMIENTO, TIPOS_CUENTA, TIPOS_CATEGORIA } from './modelo.js';
 import { esFechaISO, diasEntre } from './formato.js';
 
@@ -14,9 +14,11 @@ export const DIAS_ENTRE_RESPALDOS = 7;
 
 /**
  * Migraciones de datos importados: MIGRACIONES_DATOS[n] convierte los `datos` de la versión n a la n + 1.
- * Hoy solo existe la versión 1, así que no hay ninguna todavía.
+ * 1 → 2: aparecen recurrentes, tarjetas y comprasTarjeta (vacías).
  */
-const MIGRACIONES_DATOS = {};
+const MIGRACIONES_DATOS = {
+  1: (datos) => ({ ...datos, recurrentes: [], tarjetas: [], comprasTarjeta: [] }),
+};
 
 /** 'finanzas-AAAA-MM-DD.json' */
 export function nombreArchivo(fechaISO) {
@@ -41,6 +43,7 @@ export function construirRespaldo(filas, ahora = new Date()) {
       cuentas: filas.cuentas ?? [],
       categorias: filas.categorias ?? [],
       movimientos: filas.movimientos ?? [],
+      ...Object.fromEntries(COLECCIONES_OPCIONALES.map((c) => [c, filas[c] ?? []])),
       config,
     },
   };
@@ -58,6 +61,7 @@ export function respaldoAFilas(respaldo) {
     cuentas,
     categorias,
     movimientos,
+    ...Object.fromEntries(COLECCIONES_OPCIONALES.map((c) => [c, respaldo.datos[c] ?? []])),
     config: Object.entries(config ?? {}).map(([clave, valor]) => ({ clave, valor })),
   };
 }
@@ -122,6 +126,13 @@ export function validarRespaldo(objeto) {
     if (!TIPOS_CUENTA.includes(c.tipo)) falla(`Cuenta "${c.nombre}": tipo inválido.`);
     if (!Number.isSafeInteger(c.saldoInicial)) falla(`Cuenta "${c.nombre}": el saldo inicial tiene que ser un entero en centavos.`);
   });
+
+  for (const clave of COLECCIONES_OPCIONALES) {
+    if (d[clave] == null) continue;
+    if (!Array.isArray(d[clave])) return { ok: false, errores: [`La lista de ${clave} del respaldo no es válida.`] };
+    const ids = new Set();
+    d[clave].forEach((r, i) => comunes(clave, r, i, ids));
+  }
 
   const idsCategorias = new Set();
   d.categorias.forEach((c, i) => {
