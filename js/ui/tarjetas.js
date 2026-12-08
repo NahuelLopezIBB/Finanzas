@@ -8,7 +8,7 @@ import { refrescarVista } from './navegacion.js';
 import * as db from '../db.js';
 import { pagarResumen, deshacerPago } from '../tarjetas.js';
 import { formatearMonto, formatearFecha, hoy, nombreMes, diasEntre } from '../formato.js';
-import { cuentasActivas, estadoDeTarjeta, validarTarjeta, validarCompra, cuotasDeCompra } from '../modelo.js';
+import { cuentasActivas, estadoDeTarjeta, validarTarjeta, validarCompra, validarFechasDeResumen, cuotasDeCompra } from '../modelo.js';
 
 const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
 
@@ -58,7 +58,7 @@ function tarjetaCompleta(ctx, tarjeta) {
     h('p', { class: 'ayuda' }, `Se paga desde ${cuentaPago?.nombre ?? '—'} · cierra el ${tarjeta.diaCierre}, vence el ${tarjeta.diaVencimiento}`),
     p
       ? h('div', {},
-        h('div', { class: 'ayuda' }, `Resumen de ${nombreMes(p.mes)} · cierra el ${formatearFecha(p.cierre)}`),
+        h('div', { class: 'ayuda' }, `Resumen de ${nombreMes(p.mes)} · cierra el ${formatearFecha(p.cierre)}${tarjeta.fechas?.[p.mes] ? ' (fechas propias)' : ''}`),
         h('div', { class: 'total' }, formatearMonto(p.total, moneda)),
         h('div', { class: `variacion ${diasEntre(hoy(), p.vencimiento) <= 3 ? 'mala' : ''}` }, textoVencimiento(p.vencimiento)),
         estado.deuda > p.total && h('div', { class: 'ayuda' }, `Deuda total con cuotas futuras: ${formatearMonto(estado.deuda, moneda)}`))
@@ -66,6 +66,7 @@ function tarjetaCompleta(ctx, tarjeta) {
     h('div', { class: 'botones-cuenta' },
       h('button', { class: 'btn chico', type: 'button', onclick: () => formularioCompra(ctx, tarjeta, null) }, '+ Compra'),
       p && h('button', { class: 'btn chico secundario', type: 'button', onclick: () => formularioPago(ctx, tarjeta, p) }, 'Pagar resumen'),
+      p && h('button', { class: 'btn chico secundario', type: 'button', onclick: () => formularioFechas(ctx, tarjeta, p) }, 'Cambiar fechas'),
       h('button', { class: 'btn chico secundario', type: 'button', onclick: () => detalle(ctx, tarjeta) }, 'Ver detalle'),
       h('button', { class: 'btn chico secundario', type: 'button', onclick: () => formularioTarjeta(ctx, tarjeta) }, 'Editar')));
 }
@@ -93,7 +94,8 @@ function detalle(ctx, tarjeta) {
           alTocar: () => { cerrarHoja(); formularioCompra(ctx, tarjeta, compra); },
         });
       })),
-      h('p', { class: 'total' }, formatearMonto(r.total, moneda)));
+      h('p', { class: 'total' }, formatearMonto(r.total, moneda)),
+      h('button', { class: 'btn chico secundario', type: 'button', onclick: () => { cerrarHoja(); formularioFechas(ctx, tarjeta, r); } }, 'Cambiar fechas'));
     return h('div', {},
       resumenes.length === 0 && h('p', { class: 'vacio' }, 'Todavía no hay compras.'),
       [...pagados, ...impagos].map(bloque));
@@ -143,12 +145,40 @@ function formularioTarjeta(ctx, tarjeta) {
       errores.el,
       campo('Nombre', nombre),
       campo('Se paga desde', cuenta, 'La tarjeta usa la moneda de esta cuenta.'),
-      campo('Día de cierre del resumen', cierre),
-      campo('Día de vencimiento', vencimiento),
+      campo('Día de cierre habitual', cierre),
+      campo('Día de vencimiento habitual', vencimiento, 'Si cambian mes a mes, después ajustás cada resumen con "Cambiar fechas".'),
       h('div', { class: 'acciones columna' },
         h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
         !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: alternarArchivo }, tarjeta.archivada ? 'Reactivar' : 'Archivar'),
         !nueva && h('button', { class: 'btn peligro', type: 'button', onclick: borrar }, 'Borrar')));
+  });
+}
+
+/** Fechas propias de un resumen (para tarjetas que cambian el cierre y el vencimiento mes a mes). */
+function formularioFechas(ctx, tarjeta, resumen) {
+  abrirHoja(`Fechas de ${nombreMes(resumen.mes)}`, (cerrar) => {
+    const cierre = h('input', { type: 'date', value: resumen.cierre, 'aria-label': 'Fecha de cierre' });
+    const vencimiento = h('input', { type: 'date', value: resumen.vencimiento, 'aria-label': 'Fecha de vencimiento' });
+    const errores = cajaErrores();
+    async function guardar() {
+      const lista = validarFechasDeResumen(resumen.mes, { cierre: cierre.value, vencimiento: vencimiento.value });
+      if (lista.length) return errores.mostrar(lista);
+      await db.actualizar('tarjetas', tarjeta.id, { fechas: { ...tarjeta.fechas, [resumen.mes]: { cierre: cierre.value, vencimiento: vencimiento.value } } });
+      cerrar(); mostrarAviso('Fechas guardadas'); refrescarVista();
+    }
+    async function restablecer() {
+      const { [resumen.mes]: _quitada, ...resto } = tarjeta.fechas ?? {};
+      await db.actualizar('tarjetas', tarjeta.id, { fechas: resto });
+      cerrar(); mostrarAviso('Se usan las fechas habituales'); refrescarVista();
+    }
+    return h('form', { onsubmit: (e) => { e.preventDefault(); guardar(); } },
+      errores.el,
+      h('p', { class: 'ayuda' }, `Resumen que cierra en ${nombreMes(resumen.mes)}. Las compras se reparten entre resúmenes según estas fechas: hasta el día de cierre inclusive entran en este resumen.`),
+      campo('Cierre', cierre),
+      campo('Vencimiento', vencimiento),
+      h('div', { class: 'acciones columna' },
+        h('button', { class: 'btn', type: 'submit' }, 'Guardar fechas'),
+        tarjeta.fechas?.[resumen.mes] && h('button', { class: 'btn secundario', type: 'button', onclick: restablecer }, 'Volver a las fechas habituales')));
   });
 }
 

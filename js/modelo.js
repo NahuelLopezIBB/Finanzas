@@ -795,9 +795,13 @@ export function validarRecurrente(datos, { cuentas, categorias }) {
 
 const conDia = (mes, dia) => `${mes}-${String(Math.min(dia, diasDelMes(mes))).padStart(2, '0')}`;
 
-/** Fecha de cierre del resumen del mes 'AAAA-MM' (el día 31 cae el último día en meses cortos). */
+// Si una tarjeta cambia sus fechas mes a mes, cada resumen puede tener las suyas:
+// tarjeta.fechas = { 'AAAA-MM' (mes del cierre): { cierre: 'AAAA-MM-DD', vencimiento: 'AAAA-MM-DD' } }.
+// Los días diaCierre y diaVencimiento son los valores habituales para los meses sin fechas propias.
+
+/** Fecha de cierre del resumen del mes 'AAAA-MM': la propia si se cargó, si no el día habitual (el 31 cae el último día en meses cortos). */
 export function fechaDeCierre(tarjeta, mes) {
-  return conDia(mes, tarjeta.diaCierre);
+  return tarjeta.fechas?.[mes]?.cierre ?? conDia(mes, tarjeta.diaCierre);
 }
 
 /** Resumen ('AAAA-MM' del cierre) en el que cae una compra hecha en `fecha`: hasta el día de cierre inclusive entra en el del mes. */
@@ -808,6 +812,8 @@ export function resumenDeFecha(tarjeta, fecha) {
 
 /** Vencimiento del resumen que cierra en `mesCierre`: el mismo mes si el día de vencimiento es posterior al de cierre, si no el siguiente. */
 export function fechaDeVencimiento(tarjeta, mesCierre) {
+  const propia = tarjeta.fechas?.[mesCierre]?.vencimiento;
+  if (propia) return propia;
   return conDia(tarjeta.diaVencimiento > tarjeta.diaCierre ? mesCierre : sumarMeses(mesCierre, 1), tarjeta.diaVencimiento);
 }
 
@@ -872,6 +878,16 @@ export function movimientosDePago(tarjeta, resumen, { cuentaId, fecha, extra = n
 }
 
 const diaValido = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
+
+/** Valida las fechas propias de un resumen: el cierre tiene que caer en el mes del resumen y el vencimiento no puede ser anterior. */
+export function validarFechasDeResumen(mes, { cierre, vencimiento }) {
+  const errores = [];
+  if (!esFechaISO(cierre)) errores.push('La fecha de cierre no es válida.');
+  else if (cierre.slice(0, 7) !== mes) errores.push('El cierre tiene que caer dentro del mes del resumen.');
+  if (!esFechaISO(vencimiento)) errores.push('La fecha de vencimiento no es válida.');
+  else if (esFechaISO(cierre) && vencimiento < cierre) errores.push('El vencimiento no puede ser anterior al cierre.');
+  return errores;
+}
 
 /** Valida los datos de una tarjeta. */
 export function validarTarjeta(datos, { cuentas, tarjetas = [], idActual = null }) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fechaDeCierre, resumenDeFecha, fechaDeVencimiento, cuotasDeCompra, resumenesDeTarjeta, estadoDeTarjeta,
-  movimientosDePago, validarTarjeta, validarCompra,
+  movimientosDePago, validarTarjeta, validarCompra, validarFechasDeResumen,
 } from '../js/modelo.js';
 
 const visa = { id: 't', nombre: 'Visa', cuentaPagoId: 'a', diaCierre: 25, diaVencimiento: 5 };
@@ -73,4 +73,28 @@ test('validaciones de tarjeta y compra', () => {
   assert.equal(validarCompra(compra({ cuotas: 61 }), { categorias: cats }).length, 1);
   assert.equal(validarCompra(compra({ monto: 0 }), { categorias: cats }).length, 1);
   assert.equal(validarCompra(compra({ categoriaId: 'zz' }), { categorias: cats }).length, 1);
+});
+
+test('fechas propias de un resumen reemplazan a las habituales y reasignan las compras', () => {
+  // Habitual: cierra el 25. En noviembre cerró el 5 de noviembre... (resumen 2026-11) y en diciembre cierra el 10.
+  const t = { ...visa, diaCierre: 25, diaVencimiento: 5, fechas: { '2026-11': { cierre: '2026-11-05', vencimiento: '2026-11-15' }, '2026-12': { cierre: '2026-12-10', vencimiento: '2026-12-20' } } };
+  assert.equal(fechaDeCierre(t, '2026-11'), '2026-11-05');
+  assert.equal(fechaDeCierre(t, '2027-01'), '2027-01-25', 'sin fechas propias usa la habitual');
+  assert.equal(fechaDeVencimiento(t, '2026-12'), '2026-12-20');
+  assert.equal(fechaDeVencimiento(t, '2027-01'), '2027-02-05');
+  // Una compra del 7/11 cae en el resumen que cierra el 10/12 (el de noviembre ya cerró el 5).
+  assert.equal(resumenDeFecha(t, '2026-11-05'), '2026-11');
+  assert.equal(resumenDeFecha(t, '2026-11-07'), '2026-12');
+  assert.equal(resumenDeFecha(t, '2026-12-10'), '2026-12');
+  assert.equal(resumenDeFecha(t, '2026-12-11'), '2027-01');
+  const r = resumenesDeTarjeta(t, [compra({ fecha: '2026-11-07', monto: 5000 })], []);
+  assert.deepEqual([r[0].mes, r[0].cierre, r[0].vencimiento], ['2026-12', '2026-12-10', '2026-12-20']);
+});
+
+test('validarFechasDeResumen', () => {
+  assert.deepEqual(validarFechasDeResumen('2026-12', { cierre: '2026-12-10', vencimiento: '2026-12-20' }), []);
+  assert.deepEqual(validarFechasDeResumen('2026-12', { cierre: '2026-12-10', vencimiento: '2026-12-10' }), []);
+  assert.equal(validarFechasDeResumen('2026-12', { cierre: '2026-11-30', vencimiento: '2026-12-20' }).length, 1);
+  assert.equal(validarFechasDeResumen('2026-12', { cierre: '2026-12-10', vencimiento: '2026-12-09' }).length, 1);
+  assert.equal(validarFechasDeResumen('2026-12', { cierre: '', vencimiento: '' }).length, 2);
 });
