@@ -50,7 +50,7 @@ export function describirMovimiento(mov, { cuentas, categorias }) {
     case 'ajuste':
       return {
         emoji: ICONOS[mov.tipo],
-        titulo: mov.tipo === 'interes' ? 'Interés' : 'Ajuste',
+        titulo: mov.tipo === 'interes' ? (mov.automatico ? 'Interés diario' : 'Interés') : 'Ajuste',
         detalle: `${destino?.nombre ?? '—'}${mov.actualizacion ? ' · actualización de saldo' : ''}${nota}`,
         monto: formatearMonto(mov.monto, destino?.moneda),
         signo: mov.monto < 0 ? 'neg' : mov.monto > 0 ? 'pos' : '',

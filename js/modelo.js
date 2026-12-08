@@ -13,7 +13,7 @@
 //                   tanto calcular el rendimiento implícito entre dos actualizaciones).
 // Los saldos nunca se guardan: siempre se calculan acá.
 
-import { diasEntre, esFechaISO } from './formato.js';
+import { diasEntre, esFechaISO, sumarDias } from './formato.js';
 
 export const MONEDAS = ['ARS', 'USD'];
 export const TIPOS_MOVIMIENTO = ['gasto', 'ingreso', 'transferencia', 'cambio', 'interes', 'ajuste'];
@@ -393,6 +393,11 @@ export function validarCuenta(datos, { cuentas, movimientos = [], idActual = nul
   if (!esFechaISO(datos.fechaSaldoInicial)) errores.push('La fecha del saldo inicial no es válida.');
   if (!datos.emoji) errores.push('Elegí un emoji.');
   if (!COLOR_HEX.test(datos.color ?? '')) errores.push('Elegí un color.');
+  if (datos.tasas != null) {
+    const ok = Array.isArray(datos.tasas) && datos.tasas.every((t) => t && esFechaISO(t.desde)
+      && Number.isSafeInteger(t.tna) && t.tna >= 0 && t.tna <= 100000);
+    if (!ok) errores.push('La tasa de interés no es válida (tiene que estar entre 0 y 1000 %).');
+  }
 
   const existente = idActual ? cuentas.find((c) => c.id === idActual) : null;
   if (existente && existente.moneda !== datos.moneda && movimientosDeCuenta(movimientos, idActual).length > 0) {
@@ -567,4 +572,63 @@ export function serieAhorro(cuentasAhorro, movimientos, { moneda, tipoCambio, ha
     puntos.push({ fecha: hasta, total: ultimo });
   }
   return puntos;
+}
+
+// ---------------------------------------------------------------------------
+// Interés diario automático (cuentas remuneradas tipo Mercado Pago o Banco Nación)
+// ---------------------------------------------------------------------------
+// La cuenta guarda `tasas`: [{ desde: 'AAAA-MM-DD', tna: entero en centésimas de % }] (3550 = 35,50 %)
+// e `interesAutoHasta`: último día para el que ya se generó interés. Cada día rinde
+// saldo del día anterior × TNA / 365 (capitalización diaria). Los movimientos generados llevan
+// automatico: true.
+
+/** TNA (en centésimas de %) vigente en una fecha, o null si todavía no regía ninguna. */
+export function tnaVigente(tasas, fecha) {
+  let vigente = null;
+  for (const t of tasas ?? []) {
+    if (t.desde <= fecha && (vigente === null || t.desde >= vigente.desde)) vigente = t;
+  }
+  return vigente ? vigente.tna : null;
+}
+
+/**
+ * Intereses diarios pendientes de una cuenta hasta el día `hasta` (inclusive).
+ * Devuelve { movimientos: [datos de movimiento tipo interes], hasta } donde `hasta` es el último
+ * día procesado (null si no había nada para procesar). No genera movimientos de monto cero.
+ */
+export function interesesAutomaticos(cuenta, movimientos, hasta, { maxDias = 3700 } = {}) {
+  const tasas = cuenta.tasas ?? [];
+  if (tasas.length === 0) return { movimientos: [], hasta: null };
+  const primera = tasas.reduce((min, t) => (t.desde < min ? t.desde : min), tasas[0].desde);
+  const inicio = cuenta.interesAutoHasta
+    ? sumarDias(cuenta.interesAutoHasta, 1)
+    : (primera > cuenta.fechaSaldoInicial ? primera : cuenta.fechaSaldoInicial);
+  if (inicio > hasta) return { movimientos: [], hasta: null };
+
+  const netoPorDia = new Map();
+  let saldo = cuenta.saldoInicial ?? 0;
+  for (const mov of movimientos) {
+    const efecto = efectoEnCuenta(mov, cuenta.id);
+    if (!efecto) continue;
+    if (mov.fecha < inicio) saldo += efecto;
+    else netoPorDia.set(mov.fecha, (netoPorDia.get(mov.fecha) ?? 0) + efecto);
+  }
+
+  const generados = [];
+  let dia = inicio;
+  let ultimo = null;
+  for (let i = 0; i < maxDias && dia <= hasta; i++) {
+    const tna = tnaVigente(tasas, dia);
+    if (tna && saldo > 0) {
+      const interes = Math.round(saldo * (tna / 3650000));
+      if (interes !== 0) {
+        generados.push({ tipo: 'interes', fecha: dia, cuentaDestinoId: cuenta.id, monto: interes, nota: '', automatico: true });
+        saldo += interes;
+      }
+    }
+    saldo += netoPorDia.get(dia) ?? 0;
+    ultimo = dia;
+    dia = sumarDias(dia, 1);
+  }
+  return { movimientos: generados, hasta: ultimo };
 }

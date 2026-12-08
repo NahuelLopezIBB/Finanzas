@@ -1,6 +1,7 @@
 // Arranque de la app y navegación entre pestañas.
 
 import { inicializarSiHaceFalta } from './db.js';
+import { generarInteresesAutomaticos } from './intereses.js';
 import { h } from './ui/dom.js';
 import { alRefrescar } from './ui/navegacion.js';
 import { renderAjustes } from './ui/ajustes.js';
@@ -76,6 +77,7 @@ function registrarServiceWorker() {
 async function arrancar() {
   try {
     await inicializarSiHaceFalta(); // crea las categorías por defecto la primera vez
+    await generarInteresesAutomaticos().catch((error) => console.error('Intereses automáticos', error));
   } catch (error) {
     console.error(error);
     vista.replaceChildren(h('p', { class: 'vacio' }, 'No se pudo abrir la base de datos del teléfono. Probá cerrar y volver a abrir la app.'));

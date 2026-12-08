@@ -71,7 +71,7 @@ function bloqueCuenta(cuenta, saldo, movimientos) {
 }
 
 function ultimosMovimientos(ctx) {
-  const ultimos = ordenarRecientesPrimero(ctx.movimientos).slice(0, 5);
+  const ultimos = ordenarRecientesPrimero(ctx.movimientos.filter((m) => !m.automatico)).slice(0, 5);
   return h('section', { class: 'tarjeta' },
     h('h2', {}, 'Últimos movimientos'),
     ultimos.length === 0

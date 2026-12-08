@@ -10,7 +10,7 @@ import { refrescarVista } from './navegacion.js';
 import { seccionRespaldo } from './respaldoUI.js';
 import * as db from '../db.js';
 import { PALETA_COLORES } from '../defaults.js';
-import { formatearMonto, formatearFecha, formatearTipoCambio, hoy } from '../formato.js';
+import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput } from '../formato.js';
 import {
   TIPOS_CUENTA, saldoCuenta, validarCuenta, validarCategoria, movimientosDeCuenta,
   movimientosDeCategoria, categoriasParaReasignar,
@@ -96,10 +96,28 @@ function formularioCuenta(ctx, cuenta) {
     });
     emojiTocado = !nueva; // el alCambiar inicial no cuenta como "tocado"
     const color = paletaColores({ valor: cuenta?.color ?? PALETA_COLORES[ctx.cuentas.length % PALETA_COLORES.length] });
+    const tasaActual = (cuenta?.tasas ?? []).reduce((a, t) => (!a || t.desde >= a.desde ? t : a), null);
+    const tna = h('input', {
+      type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Ej: 32,5', 'aria-label': 'Tasa nominal anual (%)',
+      value: tasaActual ? montoAInput(tasaActual.tna) : '',
+    });
+    const tnaDesde = h('input', { type: 'date', value: tasaActual?.desde ?? hoy(), 'aria-label': 'Tasa vigente desde' });
     const errores = cajaErrores();
 
     async function guardar() {
+      let tasas = cuenta?.tasas ?? [];
+      const textoTna = tna.value.trim();
+      if (!textoTna) tasas = [];
+      else {
+        const valor = parsearMonto(textoTna);
+        if (valor === null) return errores.mostrar(['La tasa de interés no es válida.']);
+        if (!tasaActual || tasaActual.tna !== valor || tasaActual.desde !== tnaDesde.value) {
+          tasas = [...tasas.filter((t) => t.desde !== tnaDesde.value), { desde: tnaDesde.value, tna: valor }]
+            .sort((x, y) => x.desde.localeCompare(y.desde));
+        }
+      }
       const datos = {
+        tasas,
         nombre: nombre.value.trim(),
         moneda: moneda.valor(),
         tipo: tipo.valor(),
@@ -143,6 +161,10 @@ function formularioCuenta(ctx, cuenta) {
       campo('Saldo inicial', saldo.el, 'El saldo que tenía la cuenta cuando empezaste a usarla en la app.'),
       campo('Fecha del saldo inicial', fecha),
       ahorro.el,
+      h('details', { class: 'archivadas', open: !!tasaActual },
+        h('summary', {}, 'Interés diario automático'),
+        campo('Tasa nominal anual (TNA, %)', tna, 'Dejalo vacío si la cuenta no rinde. Cuando cambie la tasa, poné la nueva y la fecha desde la que rige: el historial se conserva.'),
+        campo('Vigente desde', tnaDesde)),
       campo('Emoji', emoji.el),
       campo('Color', color.el),
       h('div', { class: 'acciones columna' },

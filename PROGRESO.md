@@ -77,3 +77,14 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 ## Lo que sigue
 
 Sección 4.9 "Otros" de CLAUDE.md (pedido por el usuario para después de la Fase 1): tarjetas de crédito, recurrentes, presupuesto, reportes, patrimonio/inflación y exportación a CSV. Todavía no se empezó.
+
+## Sección 4.9 — etapas
+
+- [x] Estética nueva (azul marino / azul eléctrico, inspirada en Balanz).
+- [x] Interés diario automático por cuenta: la cuenta guarda `tasas` (TNA en centésimas de %, con fecha de vigencia) e `interesAutoHasta`. Al abrir la app se generan los `interes` de los días faltantes (hasta ayer), con capitalización diaria sobre el saldo del día anterior (saldo × TNA / 365), marcados `automatico: true`. No se muestran en "Últimos movimientos" de Inicio. Lógica en `modelo.js` (`interesesAutomaticos`), tests en `tests/intereses.test.js`.
+- [ ] Presupuesto mensual por categoría
+- [ ] Reportes mensuales
+- [ ] Exportación a CSV
+- [ ] Gastos recurrentes / plantillas con recordatorio
+- [ ] Tarjetas de crédito (objeto aparte, asociado a una cuenta bancaria de débito)
+- [ ] Patrimonio e inflación (decidir si se consulta el IPC por internet o se carga a mano)
