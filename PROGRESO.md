@@ -15,7 +15,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - [x] **2. Datos** (`db.js`, `registros.js`, `defaults.js`): migraciones, borrado lógico, lotes atómicos y 21 categorías por defecto.
 - [x] **3. Ajustes**: cuentas, categorías y tipo de cambio de referencia.
 - [x] **4. Inicio y carga rápida**: gasto e ingreso con deshacer, saldos por moneda, últimos 5 movimientos, atajos `#gasto` y `#ingreso`.
-- [ ] 5. Transferencias y cambio US$/$.
+- [x] **5. Transferencias y cambio US$/$**: validación de monedas, tipo de cambio implícito y cálculo del otro lado.
 - [ ] 6. Intereses y "Actualizar saldo".
 - [ ] 7. Movimientos (lista, filtros, editar, borrar).
 - [ ] 8. Ahorro (gráfico SVG, tipo de cambio de referencia).
@@ -50,3 +50,5 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Herramientas de prueba:** `tests/navegador/captura.mjs <url> <carpeta> [pasos.mjs]` abre la app con tamaño de teléfono, ejecuta pasos y saca capturas PNG (con `OSCURO=1` usa modo oscuro).
 - **Carga rápida (etapa 4):** el formulario de gasto/ingreso también sirve para editar y borrar (se abre tocando un movimiento). "Deshacer" y "Borrar" son borrados lógicos; deshacer un borrado lo restaura. La cuenta preseleccionada es la última usada para ese tipo (según `creadoEn`). Con hasta 4 cuentas se eligen con botones; con más, con una lista desplegable. Si hay una sola cuenta, no se muestra el selector.
 - **Atajos del manifest:** la URL `#gasto` o `#ingreso` abre el formulario sobre Inicio y reemplaza el hash por `#inicio` (así "atrás" no lo reabre).
+- **Cambio (etapa 5):** al escribir el monto que entra, el tipo de cambio pasa a ser el implícito (para las comisiones). Si se tipea el tipo de cambio, se calcula el otro monto a partir del último lado que se escribió. Por defecto se propone comprar dólares (de una cuenta en pesos a una en dólares), salvo que el último cambio haya sido al revés.
+- **Transferencia:** el destino solo ofrece cuentas de la misma moneda que el origen; el origen por defecto es la última usada o una cuenta que tenga pareja en su moneda.
