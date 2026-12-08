@@ -1,7 +1,7 @@
 // Service worker: guarda los archivos de la app para que funcione sin conexión (offline-first).
 // La lista de archivos y la versión las mantiene `node tools/version.mjs`: no editar a mano.
 
-const VERSION = 'a32acf5c1cff';
+const VERSION = '49b33e75efe1';
 const CACHE = `finanzas-${VERSION}`;
 const ARCHIVOS = [
   './',
@@ -11,6 +11,7 @@ const ARCHIVOS = [
   'icons/icon-maskable-512.png',
   'index.html',
   'js/app.js',
+  'js/csv.js',
   'js/db.js',
   'js/defaults.js',
   'js/formato.js',

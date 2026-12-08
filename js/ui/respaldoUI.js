@@ -9,6 +9,7 @@ import {
   necesitaRecordatorio,
 } from '../respaldo.js';
 import { hoy, formatearFecha, diasEntre } from '../formato.js';
+import { movimientosACSV, nombreArchivoCSV } from '../csv.js';
 
 async function prepararArchivo() {
   const respaldo = construirRespaldo(await db.exportarTodo());
@@ -26,6 +27,19 @@ export async function exportarRespaldo() {
   } catch (error) {
     console.error(error);
     mostrarAviso('No se pudo crear el respaldo');
+  }
+}
+
+/** Baja todos los movimientos como CSV (para planillas). No cuenta como respaldo: no se puede importar. */
+async function exportarCSV() {
+  try {
+    const [cuentas, categorias, movimientos] = await Promise.all([db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos')]);
+    const nombre = nombreArchivoCSV(hoy());
+    descargarArchivo(nombre, movimientosACSV(movimientos, cuentas, categorias), 'text/csv;charset=utf-8');
+    mostrarAviso(`Archivo guardado: ${nombre}`);
+  } catch (error) {
+    console.error(error);
+    mostrarAviso('No se pudo crear el archivo CSV');
   }
 }
 
@@ -111,7 +125,9 @@ export function seccionRespaldo(ultimoRespaldo) {
     proteccion,
     h('button', { class: 'btn bloque', type: 'button', onclick: exportarRespaldo }, 'Exportar respaldo'),
     puedeCompartir() && h('button', { class: 'btn secundario bloque', type: 'button', onclick: compartirRespaldo }, 'Compartir respaldo…'),
-    h('button', { class: 'btn secundario bloque', type: 'button', onclick: elegirArchivoParaImportar }, 'Importar respaldo'));
+    h('button', { class: 'btn secundario bloque', type: 'button', onclick: elegirArchivoParaImportar }, 'Importar respaldo'),
+    h('button', { class: 'btn secundario bloque', type: 'button', onclick: exportarCSV }, 'Exportar movimientos a CSV'),
+    h('p', { class: 'ayuda' }, 'El CSV sirve para abrirlo en Excel o Google Sheets; no es un respaldo y no se puede importar de vuelta.'));
 }
 
 function textoHace(dias) {

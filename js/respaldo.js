@@ -182,8 +182,8 @@ export function necesitaRecordatorio({ ultimoRespaldo, hoy, hayDatos, dias = DIA
 }
 
 /** Baja un archivo de texto con el navegador. */
-export function descargarArchivo(nombre, texto) {
-  const url = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
+export function descargarArchivo(nombre, texto, tipo = 'application/json') {
+  const url = URL.createObjectURL(new Blob([texto], { type: tipo }));
   const enlace = document.createElement('a');
   enlace.href = url;
   enlace.download = nombre;

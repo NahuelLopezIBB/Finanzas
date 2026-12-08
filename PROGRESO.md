@@ -84,7 +84,7 @@ Sección 4.9 "Otros" de CLAUDE.md (pedido por el usuario para después de la Fas
 - [x] Interés diario automático por cuenta: la cuenta guarda `tasas` (TNA en centésimas de %, con fecha de vigencia) e `interesAutoHasta`. Al abrir la app se generan los `interes` de los días faltantes (hasta ayer), con capitalización diaria sobre el saldo del día anterior (saldo × TNA / 365), marcados `automatico: true`. No se muestran en "Últimos movimientos" de Inicio. Lógica en `modelo.js` (`interesesAutomaticos`), tests en `tests/intereses.test.js`.
 - [x] Presupuesto mensual por categoría: campo `presupuesto` (centavos de pesos) en la categoría de gasto; solo cuentan gastos de cuentas en pesos (una categoría no tiene moneda). Tarjeta en Inicio con barra (verde < 80 %, ámbar 80–99 %, rojo ≥ 100 %). Lógica: `estadoPresupuestos` en modelo.js.
 - [x] Reportes mensuales: pantalla `#reportes` (botón en Movimientos), por mes y por moneda: gastos, ingresos, balance, gasto por categoría con variación contra el mes anterior y gráfico de 6 meses. Lógica: `reporteMensual` y `serieMensual` en modelo.js.
-- [ ] Exportación a CSV
+- [x] Exportación a CSV: botón en Ajustes → Respaldo (`js/csv.js`). Separador ;, decimal con coma, UTF-8 con BOM, Monto con signo, notas neutralizadas contra fórmulas. No es un respaldo (no se importa).
 - [ ] Gastos recurrentes / plantillas con recordatorio
 - [ ] Tarjetas de crédito (objeto aparte, asociado a una cuenta bancaria de débito)
 - [ ] Patrimonio e inflación (decidir si se consulta el IPC por internet o se carga a mano)
