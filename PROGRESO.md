@@ -19,7 +19,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - [x] **6. Intereses y "Actualizar saldo"**: diferencia en vivo, opciones según el signo, TNA implícita en la tarjeta de cada cuenta.
 - [x] **7. Movimientos**: lista por día, filtros (cuenta, categoría, tipo, mes), búsqueda en notas, resumen de gastos e ingresos, editar y borrar.
 - [x] **8. Ahorro**: total convertido con el tipo de cambio de referencia, gráfico SVG de evolución, intereses por mes y por cuenta.
-- [ ] 9. Respaldo (exportar / importar, recordatorio).
+- [x] **9. Respaldo**: exportar, compartir, importar con validación y confirmación, recordatorio a los 7 días; ida y vuelta probada en node y en IndexedDB real.
 - [ ] 10. PWA (manifest, íconos, service worker, atajos).
 
 ## Después de la Fase 1 (pedido por el usuario)
@@ -56,3 +56,4 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Editar interés/ajuste:** se puede cambiar tipo, monto (con casilla "es negativo", porque el teclado decimal no trae el signo menos), fecha y nota; la cuenta queda fija.
 - **Movimientos (etapa 7):** los filtros se recuerdan mientras la app está abierta. Se muestran de a 100 con "Mostrar más". Con algún filtro activo aparece el resumen de gastos e ingresos de lo que se ve (por moneda). La búsqueda ignora mayúsculas y tildes y mira solo la nota.
 - **Ahorro (etapa 8):** la evolución es una línea escalonada (el saldo se mantiene hasta el siguiente movimiento) y mezcla pesos y dólares con el tipo de cambio de referencia *actual* (no el histórico); sin ese tipo de cambio solo se grafica si todas las cuentas son de la misma moneda. Los movimientos con fecha futura no entran en el gráfico.
+- **Respaldo (etapa 9):** el archivo `finanzas-AAAA-MM-DD.json` trae `app`, `schemaVersion`, `exportadoEn` y todos los registros, incluidos los borrados. Al importar se valida todo (tipos, centavos enteros, fechas, ids únicos, referencias a cuentas y categorías) antes de tocar nada; si algo falla no se cambia ningún dato. Importar reemplaza todo en una sola transacción. El recordatorio aparece si pasaron más de 7 días (o si nunca se hizo y ya hay datos) y se puede ocultar hasta la próxima vez que se abre la app. Si el navegador lo permite, hay además "Compartir respaldo…" (para mandarlo a Drive, WhatsApp, etc.).

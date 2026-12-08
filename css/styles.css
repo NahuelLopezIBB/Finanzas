@@ -462,3 +462,29 @@ details.archivadas summary { padding: 10px 0; color: var(--texto-suave); cursor:
 .tarjeta .segmentado { margin-bottom: 8px; }
 
 a:not(.btn):not([data-tab]) { color: var(--primario); }
+
+/* ---------- Respaldo ---------- */
+
+.recordatorio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primario) 14%, var(--superficie));
+  font-size: 0.88rem;
+}
+.recordatorio span { flex: 1; }
+.recordatorio button {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primario);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lista-errores { margin: 0 0 16px; padding-left: 20px; font-size: 0.9rem; }
