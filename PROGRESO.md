@@ -7,6 +7,10 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - Servir la carpeta: `python -m http.server 8000` y abrir http://localhost:8000
 - Tests: `node --test` (en esta máquina Node está en `C:\Program Files\nodejs`, fuera del PATH).
 - Pruebas en navegador real (IndexedDB, interfaz): con el servidor andando, `node tests/navegador/correr.mjs http://localhost:8001/tests/navegador/db.html`. Usa Chrome headless y no necesita dependencias.
+- Recorrido completo por la interfaz (criterio de "terminado"): `node tests/navegador/captura.mjs "http://localhost:8001/index.html?sinsw" <carpeta-de-capturas> tests/navegador/recorrido.mjs` (imprime `TODO OK`).
+- **Después de cambiar cualquier archivo de la app** hay que correr `node tools/version.mjs`: actualiza la lista de archivos y la versión del service worker para que el teléfono baje la versión nueva. Un test (`tests/pwa.test.js`) falla si se olvidó.
+- Para desarrollar sin que el service worker guarde archivos viejos, abrir la app con `?sinsw` en la URL (por ejemplo http://localhost:8001/index.html?sinsw).
+- Para instalarla en Android hay que servirla por HTTPS (por ejemplo GitHub Pages) o abrirla desde `localhost`; Chrome ofrece "Instalar app" o "Agregar a la pantalla principal".
 
 ## Etapas de la Fase 1
 
@@ -20,7 +24,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - [x] **7. Movimientos**: lista por día, filtros (cuenta, categoría, tipo, mes), búsqueda en notas, resumen de gastos e ingresos, editar y borrar.
 - [x] **8. Ahorro**: total convertido con el tipo de cambio de referencia, gráfico SVG de evolución, intereses por mes y por cuenta.
 - [x] **9. Respaldo**: exportar, compartir, importar con validación y confirmación, recordatorio a los 7 días; ida y vuelta probada en node y en IndexedDB real.
-- [ ] 10. PWA (manifest, íconos, service worker, atajos).
+- [x] **10. PWA**: manifest con íconos 192/512/maskable y atajos, service worker offline-first, almacenamiento persistente.
 
 ## Después de la Fase 1 (pedido por el usuario)
 
@@ -57,3 +61,19 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Movimientos (etapa 7):** los filtros se recuerdan mientras la app está abierta. Se muestran de a 100 con "Mostrar más". Con algún filtro activo aparece el resumen de gastos e ingresos de lo que se ve (por moneda). La búsqueda ignora mayúsculas y tildes y mira solo la nota.
 - **Ahorro (etapa 8):** la evolución es una línea escalonada (el saldo se mantiene hasta el siguiente movimiento) y mezcla pesos y dólares con el tipo de cambio de referencia *actual* (no el histórico); sin ese tipo de cambio solo se grafica si todas las cuentas son de la misma moneda. Los movimientos con fecha futura no entran en el gráfico.
 - **Respaldo (etapa 9):** el archivo `finanzas-AAAA-MM-DD.json` trae `app`, `schemaVersion`, `exportadoEn` y todos los registros, incluidos los borrados. Al importar se valida todo (tipos, centavos enteros, fechas, ids únicos, referencias a cuentas y categorías) antes de tocar nada; si algo falla no se cambia ningún dato. Importar reemplaza todo en una sola transacción. El recordatorio aparece si pasaron más de 7 días (o si nunca se hizo y ya hay datos) y se puede ocultar hasta la próxima vez que se abre la app. Si el navegador lo permite, hay además "Compartir respaldo…" (para mandarlo a Drive, WhatsApp, etc.).
+- **PWA (etapa 10):** `service-worker.js` guarda todos los archivos de la app (lista y versión generadas por `tools/version.mjs` a partir de un hash del contenido) y responde primero desde la caché. No usa `skipWaiting`: una versión nueva se activa al cerrar la app del todo, así una pantalla abierta nunca mezcla archivos de dos versiones. Los íconos se generan con `tools/generar-iconos.py` (Pillow, solo herramienta de desarrollo). Verificado en Chrome: sin errores de instalabilidad, recarga y atajos sin conexión, y guardado de un gasto sin red.
+- **Tests:** `node --test` corre 79 tests (formato, modelo, registros y categorías por defecto, respaldo con ida y vuelta, PWA). También verifican que todos los `import` existan, que no haya `innerHTML` y que solo `db.js` toque IndexedDB.
+
+## Estado de los criterios de "terminado" (CLAUDE.md sección 6)
+
+- [x] `node --test` pasa sin errores (79 tests).
+- [x] Funciona sin conexión después de la primera carga (verificado con Chrome sin red).
+- [x] Instalable: manifest válido, íconos de 192 y 512 px, service worker registrado (`Page.getInstallabilityErrors` vacío).
+- [x] Recorrido completo sin errores (`tests/navegador/recorrido.mjs`).
+- [x] Texto de la interfaz en español rioplatense.
+- [x] PROGRESO.md actualizado.
+- [ ] **Falta probar en un teléfono Android real** (instalar, teclado numérico, botón "atrás", compartir respaldo). Solo se probó en Chrome de escritorio con tamaño de teléfono.
+
+## Lo que sigue
+
+Sección 4.9 "Otros" de CLAUDE.md (pedido por el usuario para después de la Fase 1): tarjetas de crédito, recurrentes, presupuesto, reportes, patrimonio/inflación y exportación a CSV. Todavía no se empezó.

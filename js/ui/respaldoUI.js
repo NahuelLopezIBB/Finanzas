@@ -98,10 +98,17 @@ export function seccionRespaldo(ultimoRespaldo) {
   const estado = ultimoRespaldo
     ? `Último respaldo: ${formatearFecha(ultimoRespaldo)} (${textoHace(diasEntre(ultimoRespaldo, hoy()))}).`
     : 'Todavía no hiciste ningún respaldo.';
+  const proteccion = h('p', { class: 'ayuda' });
+  navigator.storage?.persisted?.().then((protegido) => {
+    proteccion.textContent = protegido
+      ? 'El navegador protegió tus datos para que no se borren solos al faltar espacio.'
+      : 'El navegador todavía no protegió tus datos contra borrado automático: por eso conviene hacer respaldos.';
+  }).catch(() => {});
   return h('section', { class: 'tarjeta' },
     h('h2', {}, 'Respaldo'),
     h('p', { class: 'ayuda' }, 'Tus datos están solo en este teléfono. Si borrás los datos del navegador o desinstalás la app, se pierden. Guardá un respaldo cada tanto.'),
     h('p', {}, estado),
+    proteccion,
     h('button', { class: 'btn bloque', type: 'button', onclick: exportarRespaldo }, 'Exportar respaldo'),
     puedeCompartir() && h('button', { class: 'btn secundario bloque', type: 'button', onclick: compartirRespaldo }, 'Compartir respaldo…'),
     h('button', { class: 'btn secundario bloque', type: 'button', onclick: elegirArchivoParaImportar }, 'Importar respaldo'));

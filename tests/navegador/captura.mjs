@@ -5,6 +5,7 @@
 //   pagina.eval(js)            ejecuta JS en la página y devuelve el resultado
 //   pagina.esperar(ms)
 //   pagina.captura(nombre)     guarda <carpeta-salida>/<nombre>.png
+//   pagina.cdp(metodo, params) llamada directa al protocolo de Chrome (por ejemplo Network.emulateNetworkConditions)
 //   pagina.errores             lista de excepciones/console.error vistos
 // Sin archivo de pasos, saca una sola captura "inicio.png".
 
@@ -60,6 +61,7 @@ try {
   const pagina = {
     errores,
     esperar,
+    cdp: async (metodo, params) => (await llamar(metodo, params)).result,
     async eval(js) {
       const r = await llamar('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true });
       if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'error al evaluar');

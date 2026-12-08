@@ -58,6 +58,21 @@ async function mostrar() {
   }
 }
 
+/** Pide al navegador que no borre los datos de la app si hace falta espacio. */
+async function protegerAlmacenamiento() {
+  try {
+    await navigator.storage?.persist?.();
+  } catch (error) {
+    console.warn('No se pudo pedir almacenamiento persistente', error);
+  }
+}
+
+/** Guarda la app para usarla sin conexión. Con ?sinsw en la URL no se registra (para desarrollar). */
+function registrarServiceWorker() {
+  if (!('serviceWorker' in navigator) || location.search.includes('sinsw')) return;
+  navigator.serviceWorker.register('service-worker.js').catch((error) => console.warn('Service worker', error));
+}
+
 async function arrancar() {
   try {
     await inicializarSiHaceFalta(); // crea las categorías por defecto la primera vez
@@ -69,6 +84,8 @@ async function arrancar() {
   window.addEventListener('hashchange', mostrar);
   alRefrescar(mostrar);
   mostrar();
+  protegerAlmacenamiento();
+  registrarServiceWorker();
 }
 
 arrancar();
