@@ -425,3 +425,56 @@ test('ordenarRecientesPrimero: por fecha, luego por creación, sin borrados', ()
   assert.deepEqual(ordenarRecientesPrimero(movs).map((m) => m.id), ['c', 'b', 'a', 'e']);
   assert.equal(movs.length, 5, 'no modifica el array original');
 });
+
+import {
+  normalizarTexto, filtrarMovimientos, agruparPorDia, mesesConMovimientos, resumenDeMovimientos,
+} from '../js/modelo.js';
+
+const lista = [
+  { id: '1', tipo: 'gasto', cuentaOrigenId: 'gal', categoriaId: 'comida', monto: 1000, fecha: '2026-12-08', creadoEn: '2026-12-08T10:00:00Z', nota: 'Almuerzo con María' },
+  { id: '2', tipo: 'gasto', cuentaOrigenId: 'efe', categoriaId: 'super', monto: 3000, fecha: '2026-12-08', creadoEn: '2026-12-08T12:00:00Z', nota: '' },
+  { id: '3', tipo: 'ingreso', cuentaDestinoId: 'gal', categoriaId: 'sueldo', monto: 50000, fecha: '2026-12-01', creadoEn: '2026-12-01T09:00:00Z', nota: 'Sueldo diciembre' },
+  { id: '4', tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'efe', monto: 2000, fecha: '2026-11-20', creadoEn: '2026-11-20T09:00:00Z' },
+  { id: '5', tipo: 'gasto', cuentaOrigenId: 'usd', categoriaId: 'comida', monto: 500, fecha: '2026-11-15', creadoEn: '2026-11-15T09:00:00Z', nota: 'cena en NY' },
+  { id: '6', tipo: 'gasto', cuentaOrigenId: 'gal', categoriaId: 'comida', monto: 9999, fecha: '2026-12-08', creadoEn: '2026-12-08T13:00:00Z', borrado: true },
+];
+const ids = (ms) => ms.map((m) => m.id);
+
+test('normalizarTexto ignora mayúsculas y tildes', () => {
+  assert.equal(normalizarTexto('María PÉREZ'), 'maria perez');
+  assert.equal(normalizarTexto(null), '');
+});
+
+test('filtrarMovimientos: sin filtros devuelve todo ordenado y sin borrados', () => {
+  assert.deepEqual(ids(filtrarMovimientos(lista)), ['2', '1', '3', '4', '5']);
+});
+
+test('filtrarMovimientos: por cuenta, categoría, tipo, mes y texto', () => {
+  assert.deepEqual(ids(filtrarMovimientos(lista, { cuentaId: 'gal' })), ['1', '3', '4'], 'origen o destino');
+  assert.deepEqual(ids(filtrarMovimientos(lista, { cuentaId: 'efe' })), ['2', '4']);
+  assert.deepEqual(ids(filtrarMovimientos(lista, { categoriaId: 'comida' })), ['1', '5']);
+  assert.deepEqual(ids(filtrarMovimientos(lista, { tipo: 'gasto' })), ['2', '1', '5']);
+  assert.deepEqual(ids(filtrarMovimientos(lista, { mes: '2026-11' })), ['4', '5']);
+  assert.deepEqual(ids(filtrarMovimientos(lista, { texto: 'maria' })), ['1'], 'sin tildes');
+  assert.deepEqual(ids(filtrarMovimientos(lista, { texto: '  SUELDO ' })), ['3']);
+  assert.deepEqual(ids(filtrarMovimientos(lista, { tipo: 'gasto', mes: '2026-12', cuentaId: 'gal' })), ['1'], 'combinados');
+  assert.deepEqual(ids(filtrarMovimientos(lista, { texto: 'zzz' })), []);
+});
+
+test('agruparPorDia respeta el orden', () => {
+  const grupos = agruparPorDia(filtrarMovimientos(lista));
+  assert.deepEqual(grupos.map((g) => [g.fecha, ids(g.movimientos)]), [
+    ['2026-12-08', ['2', '1']], ['2026-12-01', ['3']], ['2026-11-20', ['4']], ['2026-11-15', ['5']],
+  ]);
+  assert.deepEqual(agruparPorDia([]), []);
+});
+
+test('mesesConMovimientos', () => {
+  assert.deepEqual(mesesConMovimientos(lista), ['2026-12', '2026-11']);
+});
+
+test('resumenDeMovimientos suma gastos e ingresos por moneda', () => {
+  const r = resumenDeMovimientos(lista, cuentas);
+  assert.deepEqual(r.ARS, { gastos: 4000, ingresos: 50000 });
+  assert.deepEqual(r.USD, { gastos: 500, ingresos: 0 });
+});

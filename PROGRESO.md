@@ -17,7 +17,7 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 - [x] **4. Inicio y carga rápida**: gasto e ingreso con deshacer, saldos por moneda, últimos 5 movimientos, atajos `#gasto` y `#ingreso`.
 - [x] **5. Transferencias y cambio US$/$**: validación de monedas, tipo de cambio implícito y cálculo del otro lado.
 - [x] **6. Intereses y "Actualizar saldo"**: diferencia en vivo, opciones según el signo, TNA implícita en la tarjeta de cada cuenta.
-- [ ] 7. Movimientos (lista, filtros, editar, borrar).
+- [x] **7. Movimientos**: lista por día, filtros (cuenta, categoría, tipo, mes), búsqueda en notas, resumen de gastos e ingresos, editar y borrar.
 - [ ] 8. Ahorro (gráfico SVG, tipo de cambio de referencia).
 - [ ] 9. Respaldo (exportar / importar, recordatorio).
 - [ ] 10. PWA (manifest, íconos, service worker, atajos).
@@ -54,3 +54,4 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
 - **Transferencia:** el destino solo ofrece cuentas de la misma moneda que el origen; el origen por defecto es la última usada o una cuenta que tenga pareja en su moneda.
 - **Actualizar saldo (etapa 6):** cada cuenta de Inicio tiene el botón "Actualizar saldo" (y "Registrar interés" salvo en efectivo). El saldo registrado se calcula hasta la fecha elegida. Con diferencia positiva se propone interés (o ajuste); con negativa no se preselecciona nada y se pregunta (pérdida, ajuste o gasto con categoría). Con diferencia cero se guarda una constancia (`interes` de monto 0 con `actualizacion: true`) para tener la fecha del período. Después de guardar, el aviso muestra la TNA implícita si hay dos actualizaciones.
 - **Editar interés/ajuste:** se puede cambiar tipo, monto (con casilla "es negativo", porque el teclado decimal no trae el signo menos), fecha y nota; la cuenta queda fija.
+- **Movimientos (etapa 7):** los filtros se recuerdan mientras la app está abierta. Se muestran de a 100 con "Mostrar más". Con algún filtro activo aparece el resumen de gastos e ingresos de lo que se ve (por moneda). La búsqueda ignora mayúsculas y tildes y mira solo la nota.

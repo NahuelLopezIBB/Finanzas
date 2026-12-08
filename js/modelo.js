@@ -428,3 +428,53 @@ export function ordenarRecientesPrimero(movimientos) {
     .filter((m) => !m.borrado)
     .sort((a, b) => (b.fecha > a.fecha ? 1 : b.fecha < a.fecha ? -1 : (b.creadoEn ?? '') > (a.creadoEn ?? '') ? 1 : (b.creadoEn ?? '') < (a.creadoEn ?? '') ? -1 : 0));
 }
+
+/** Minúsculas y sin tildes, para buscar texto sin que importen mayúsculas ni acentos. */
+export function normalizarTexto(texto) {
+  return String(texto ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+/**
+ * Filtra movimientos (no borrados) y los devuelve del más reciente al más viejo.
+ * Filtros opcionales: cuentaId (origen o destino), categoriaId, tipo, mes ('AAAA-MM') y
+ * texto (se busca en la nota, sin distinguir mayúsculas ni tildes).
+ */
+export function filtrarMovimientos(movimientos, { cuentaId, categoriaId, tipo, mes, texto } = {}) {
+  const buscado = texto ? normalizarTexto(texto.trim()) : '';
+  return ordenarRecientesPrimero(movimientos).filter((m) => {
+    if (cuentaId && m.cuentaOrigenId !== cuentaId && m.cuentaDestinoId !== cuentaId) return false;
+    if (categoriaId && m.categoriaId !== categoriaId) return false;
+    if (tipo && m.tipo !== tipo) return false;
+    if (mes && m.fecha.slice(0, 7) !== mes) return false;
+    if (buscado && !normalizarTexto(m.nota).includes(buscado)) return false;
+    return true;
+  });
+}
+
+/** Agrupa movimientos ya ordenados por día: [{ fecha, movimientos }] respetando el orden. */
+export function agruparPorDia(movimientos) {
+  const grupos = [];
+  for (const m of movimientos) {
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.fecha === m.fecha) ultimo.movimientos.push(m);
+    else grupos.push({ fecha: m.fecha, movimientos: [m] });
+  }
+  return grupos;
+}
+
+/** Meses ('AAAA-MM') en los que hay movimientos, del más reciente al más viejo. */
+export function mesesConMovimientos(movimientos) {
+  return [...new Set(movimientos.filter((m) => !m.borrado).map((m) => m.fecha.slice(0, 7)))].sort().reverse();
+}
+
+/** Gastos e ingresos por moneda (en centavos) de una lista de movimientos: { ARS: { gastos, ingresos }, USD: {...} }. */
+export function resumenDeMovimientos(movimientos, cuentas) {
+  const resumen = { ARS: { gastos: 0, ingresos: 0 }, USD: { gastos: 0, ingresos: 0 } };
+  for (const m of movimientos) {
+    if (m.borrado || (m.tipo !== 'gasto' && m.tipo !== 'ingreso')) continue;
+    const cuenta = cuentas.find((c) => c.id === (m.tipo === 'gasto' ? m.cuentaOrigenId : m.cuentaDestinoId));
+    if (!cuenta) continue;
+    resumen[cuenta.moneda][m.tipo === 'gasto' ? 'gastos' : 'ingresos'] += m.monto;
+  }
+  return resumen;
+}

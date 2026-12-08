@@ -5,13 +5,14 @@ import { h } from './ui/dom.js';
 import { alRefrescar } from './ui/navegacion.js';
 import { renderAjustes } from './ui/ajustes.js';
 import { renderInicio } from './ui/inicio.js';
+import { renderMovimientos } from './ui/movimientos.js';
 import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
 
 const marcador = (texto) => async () => h('p', { class: 'vacio' }, `${texto}: próximamente.`);
 
 const PESTAÑAS = {
   inicio: { titulo: 'Inicio', render: renderInicio },
-  movimientos: { titulo: 'Movimientos', render: marcador('Movimientos') },
+  movimientos: { titulo: 'Movimientos', render: renderMovimientos },
   ahorro: { titulo: 'Ahorro', render: marcador('Ahorro') },
   ajustes: { titulo: 'Ajustes', render: renderAjustes },
 };

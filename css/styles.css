@@ -432,3 +432,14 @@ details.archivadas summary { padding: 10px 0; color: var(--texto-suave); cursor:
 .diferencia { margin: -6px 0 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .diferencia.pos { color: var(--ingreso); }
 .diferencia.neg { color: var(--gasto); }
+
+/* ---------- Movimientos ---------- */
+
+.filtros { margin-bottom: 8px; }
+.filtros input[type="search"] { margin-bottom: 8px; }
+.filtros-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filtros-selects select { min-height: 44px; font-size: 0.9rem; padding: 0 10px; }
+.fila-resumen { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 8px; margin: 4px 0; }
+.fila-resumen .ayuda { margin: 0; }
+.resumen-filtro { margin: 0 0 10px; font-size: 0.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.resumen-filtro:empty { display: none; }
