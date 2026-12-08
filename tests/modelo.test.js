@@ -1,0 +1,318 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  deltasDeMovimiento, efectoEnCuenta, saldoCuenta, saldosPorCuenta, cuentasActivas,
+  totalesPorMoneda, tipoCambioImplicito, convertir, validarMovimiento, diferenciaDeSaldo,
+  opcionesDeActualizacion, movimientoDeActualizacion, fechasDeActualizacion,
+  rendimientoImplicito, rendimientoUltimasActualizaciones, ultimaCuentaUsada,
+  ordenarCategoriasPorUso,
+} from '../js/modelo.js';
+
+const cuentas = [
+  { id: 'gal', nombre: 'Galicia pesos', moneda: 'ARS', tipo: 'banco', saldoInicial: 100000, fechaSaldoInicial: '2026-01-01' },
+  { id: 'efe', nombre: 'Efectivo', moneda: 'ARS', tipo: 'efectivo', saldoInicial: 0 },
+  { id: 'usd', nombre: 'Dólares', moneda: 'USD', tipo: 'efectivo', saldoInicial: 50000 },
+  { id: 'old', nombre: 'Vieja', moneda: 'ARS', tipo: 'banco', saldoInicial: 999, archivada: true },
+];
+const categorias = [
+  { id: 'comida', nombre: 'Comida', tipo: 'gasto', orden: 1 },
+  { id: 'super', nombre: 'Súper', tipo: 'gasto', orden: 2 },
+  { id: 'bondi', nombre: 'Transporte', tipo: 'gasto', orden: 3 },
+  { id: 'sueldo', nombre: 'Sueldo', tipo: 'ingreso', orden: 1 },
+];
+const ctx = { cuentas, categorias };
+
+// ---------------------------------------------------------------------------
+
+test('efecto de cada tipo de movimiento en los saldos', () => {
+  assert.deepEqual(deltasDeMovimiento({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 500 }), [['gal', -500]]);
+  assert.deepEqual(deltasDeMovimiento({ tipo: 'ingreso', cuentaDestinoId: 'gal', monto: 500 }), [['gal', 500]]);
+  assert.deepEqual(
+    deltasDeMovimiento({ tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'efe', monto: 300 }),
+    [['gal', -300], ['efe', 300]],
+  );
+  assert.deepEqual(
+    deltasDeMovimiento({ tipo: 'cambio', cuentaOrigenId: 'gal', cuentaDestinoId: 'usd', monto: 121550, montoDestino: 100 }),
+    [['gal', -121550], ['usd', 100]],
+  );
+  assert.deepEqual(deltasDeMovimiento({ tipo: 'interes', cuentaDestinoId: 'usd', monto: -25 }), [['usd', -25]]);
+  assert.deepEqual(deltasDeMovimiento({ tipo: 'ajuste', cuentaDestinoId: 'usd', monto: 25 }), [['usd', 25]]);
+  assert.deepEqual(deltasDeMovimiento({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 500, borrado: true }), []);
+});
+
+test('saldoCuenta suma el saldo inicial y los movimientos, ignorando los borrados', () => {
+  const movs = [
+    { tipo: 'gasto', cuentaOrigenId: 'gal', monto: 1500, fecha: '2026-02-01' },
+    { tipo: 'ingreso', cuentaDestinoId: 'gal', monto: 10000, fecha: '2026-02-02' },
+    { tipo: 'gasto', cuentaOrigenId: 'gal', monto: 7777, fecha: '2026-02-03', borrado: true },
+    { tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'efe', monto: 2000, fecha: '2026-02-04' },
+    { tipo: 'gasto', cuentaOrigenId: 'efe', monto: 300, fecha: '2026-02-05' },
+  ];
+  assert.equal(saldoCuenta(cuentas[0], movs), 100000 - 1500 + 10000 - 2000);
+  assert.equal(saldoCuenta(cuentas[1], movs), 2000 - 300);
+  assert.equal(saldoCuenta(cuentas[2], movs), 50000, 'sin movimientos: saldo inicial');
+});
+
+test('saldoCuenta con "hasta" calcula el saldo al final de ese día', () => {
+  const movs = [
+    { tipo: 'gasto', cuentaOrigenId: 'gal', monto: 1000, fecha: '2026-02-01' },
+    { tipo: 'gasto', cuentaOrigenId: 'gal', monto: 2000, fecha: '2026-02-10' },
+  ];
+  assert.equal(saldoCuenta(cuentas[0], movs, { hasta: '2026-02-01' }), 99000);
+  assert.equal(saldoCuenta(cuentas[0], movs, { hasta: '2026-02-09' }), 99000);
+  assert.equal(saldoCuenta(cuentas[0], movs, { hasta: '2026-02-10' }), 97000);
+  assert.equal(saldoCuenta(cuentas[0], movs, { hasta: '2025-12-31' }), 100000);
+});
+
+test('saldosPorCuenta coincide con saldoCuenta para cada cuenta', () => {
+  const movs = [
+    { tipo: 'cambio', cuentaOrigenId: 'gal', cuentaDestinoId: 'usd', monto: 60000, montoDestino: 50, fecha: '2026-03-01' },
+    { tipo: 'interes', cuentaDestinoId: 'usd', monto: 7, fecha: '2026-03-02' },
+    { tipo: 'ingreso', cuentaDestinoId: 'efe', monto: 123, fecha: '2026-03-03' },
+    { tipo: 'gasto', cuentaOrigenId: 'cuenta-inexistente', monto: 5, fecha: '2026-03-04' },
+  ];
+  const saldos = saldosPorCuenta(cuentas, movs);
+  for (const c of cuentas) assert.equal(saldos[c.id], saldoCuenta(c, movs), c.id);
+  assert.equal(saldos.gal, 40000);
+  assert.equal(saldos.usd, 50057);
+});
+
+test('totalesPorMoneda solo suma cuentas activas', () => {
+  const saldos = saldosPorCuenta(cuentas, []);
+  assert.deepEqual(totalesPorMoneda(cuentas, saldos), { ARS: 100000, USD: 50000 });
+  assert.deepEqual(cuentasActivas(cuentas).map((c) => c.id), ['gal', 'efe', 'usd']);
+});
+
+// ---------------------------------------------------------------------------
+
+test('tipo de cambio implícito', () => {
+  // Compré US$ 100,00 con $ 121.550,00 → 1 US$ = $ 1.215,50
+  assert.equal(tipoCambioImplicito(12155000, 10000, 'ARS'), 121550);
+  // Vendí US$ 100,00 y recibí $ 121.550,00: mismo tipo de cambio visto desde el dólar
+  assert.equal(tipoCambioImplicito(10000, 12155000, 'USD'), 121550);
+  assert.equal(tipoCambioImplicito(0, 100, 'ARS'), null);
+  assert.equal(tipoCambioImplicito(100, -1, 'USD'), null);
+});
+
+test('convertir entre pesos y dólares', () => {
+  assert.equal(convertir(12155000, 'ARS', 121550), 10000); // $ 121.550 a 1.215,50 = US$ 100
+  assert.equal(convertir(10000, 'USD', 121550), 12155000); // US$ 100 = $ 121.550
+  assert.equal(convertir(100000, 'ARS', 121550), 82); // $ 1.000 → US$ 0,82 (redondeado)
+  assert.equal(convertir(100, 'USD', 0), null);
+});
+
+// ---------------------------------------------------------------------------
+
+const hoyISO = '2026-12-08';
+const base = (extra) => ({ fecha: hoyISO, nota: '', ...extra });
+
+test('validarMovimiento: movimientos válidos', () => {
+  const validos = [
+    base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 100, categoriaId: 'comida' }),
+    base({ tipo: 'ingreso', cuentaDestinoId: 'gal', monto: 100, categoriaId: 'sueldo' }),
+    base({ tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'efe', monto: 100 }),
+    base({ tipo: 'cambio', cuentaOrigenId: 'gal', cuentaDestinoId: 'usd', monto: 121550, montoDestino: 100 }),
+    base({ tipo: 'interes', cuentaDestinoId: 'gal', monto: -50 }),
+    base({ tipo: 'ajuste', cuentaDestinoId: 'gal', monto: 50 }),
+    base({ tipo: 'interes', cuentaDestinoId: 'gal', monto: 0, actualizacion: true }),
+  ];
+  for (const m of validos) assert.deepEqual(validarMovimiento(m, ctx), [], m.tipo);
+});
+
+test('validarMovimiento: errores', () => {
+  const hay = (mov, fragmento) => {
+    const errores = validarMovimiento(mov, ctx);
+    assert.ok(errores.some((e) => e.includes(fragmento)), `${JSON.stringify(errores)} debería incluir "${fragmento}"`);
+  };
+  hay({ tipo: 'volar' }, 'tipo');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 0, categoriaId: 'comida' }), 'mayor a cero');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 10.5, categoriaId: 'comida' }), 'mayor a cero');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: -5, categoriaId: 'comida' }), 'mayor a cero');
+  hay(base({ tipo: 'gasto', monto: 5, categoriaId: 'comida' }), 'cuenta de origen');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 5 }), 'categoría');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 5, categoriaId: 'sueldo' }), 'de gasto');
+  hay(base({ tipo: 'ingreso', cuentaDestinoId: 'gal', monto: 5, categoriaId: 'comida' }), 'de ingreso');
+  hay(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 5, categoriaId: 'comida', fecha: '2026-02-30' }), 'fecha');
+  hay(base({ tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'gal', monto: 5 }), 'la misma');
+  hay(base({ tipo: 'transferencia', cuentaOrigenId: 'gal', cuentaDestinoId: 'usd', monto: 5 }), 'misma moneda');
+  hay(base({ tipo: 'cambio', cuentaOrigenId: 'gal', cuentaDestinoId: 'efe', monto: 5, montoDestino: 5 }), 'pesos y otra en dólares');
+  hay(base({ tipo: 'cambio', cuentaOrigenId: 'gal', cuentaDestinoId: 'usd', monto: 5 }), 'monto que entra');
+  hay(base({ tipo: 'interes', cuentaDestinoId: 'gal', monto: 0 }), 'cero');
+  hay(base({ tipo: 'ajuste', cuentaDestinoId: 'fantasma', monto: 3 }), 'cuenta de destino');
+});
+
+test('validarMovimiento: no acepta cuentas o categorías borradas', () => {
+  const conBorradas = {
+    cuentas: [...cuentas, { id: 'x', moneda: 'ARS', borrado: true }],
+    categorias: [...categorias, { id: 'cx', tipo: 'gasto', borrado: true }],
+  };
+  assert.ok(validarMovimiento(base({ tipo: 'gasto', cuentaOrigenId: 'x', monto: 5, categoriaId: 'comida' }), conBorradas).length > 0);
+  assert.ok(validarMovimiento(base({ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 5, categoriaId: 'cx' }), conBorradas).length > 0);
+});
+
+// ---------------------------------------------------------------------------
+
+test('actualizar saldo: diferencia y opciones', () => {
+  assert.equal(diferenciaDeSaldo(1000000, 1012345), 12345);
+  assert.equal(diferenciaDeSaldo(1000000, 990000), -10000);
+
+  const positiva = opcionesDeActualizacion(500);
+  assert.equal(positiva.sugerida, 'interes');
+  assert.deepEqual(positiva.opciones, ['interes', 'ajuste']);
+  assert.equal(positiva.preguntar, false);
+
+  const negativa = opcionesDeActualizacion(-500);
+  assert.equal(negativa.sugerida, null);
+  assert.deepEqual(negativa.opciones, ['interes', 'ajuste', 'gasto']);
+  assert.equal(negativa.preguntar, true);
+
+  assert.deepEqual(opcionesDeActualizacion(0).opciones, []);
+});
+
+test('actualizar saldo: movimiento resultante', () => {
+  const f = '2026-12-08';
+  assert.deepEqual(
+    movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 500, como: 'interes', fecha: f }),
+    { tipo: 'interes', fecha: f, cuentaDestinoId: 'gal', monto: 500, nota: '', actualizacion: true },
+  );
+  assert.equal(movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 500, como: 'ajuste', fecha: f }).tipo, 'ajuste');
+  const perdida = movimientoDeActualizacion({ cuentaId: 'gal', diferencia: -500, como: 'interes', fecha: f });
+  assert.equal(perdida.monto, -500);
+  const gasto = movimientoDeActualizacion({ cuentaId: 'gal', diferencia: -500, como: 'gasto', fecha: f, categoriaId: 'comida', nota: 'cena' });
+  assert.deepEqual(gasto, {
+    tipo: 'gasto', fecha: f, cuentaOrigenId: 'gal', monto: 500, categoriaId: 'comida', nota: 'cena', actualizacion: true,
+  });
+  const sinDiferencia = movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 0, como: 'interes', fecha: f });
+  assert.equal(sinDiferencia.monto, 0);
+  assert.equal(sinDiferencia.actualizacion, true);
+  assert.deepEqual(validarMovimiento(sinDiferencia, ctx), []);
+  assert.deepEqual(validarMovimiento(gasto, ctx), []);
+
+  assert.throws(() => movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 500, como: 'gasto', fecha: f }));
+  assert.throws(() => movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 500, como: 'otra', fecha: f }));
+  assert.throws(() => movimientoDeActualizacion({ cuentaId: 'gal', diferencia: 1.5, como: 'interes', fecha: f }));
+});
+
+test('actualizar saldo: la actualización lleva el saldo registrado al saldo real', () => {
+  const cuenta = { id: 'bal', moneda: 'ARS', saldoInicial: 5000000 };
+  const movs = [{ tipo: 'gasto', cuentaOrigenId: 'bal', monto: 100000, fecha: '2026-12-01' }];
+  const saldoReal = 4950000 + 8123;
+  const dif = diferenciaDeSaldo(saldoCuenta(cuenta, movs), saldoReal);
+  const mov = movimientoDeActualizacion({ cuentaId: 'bal', diferencia: dif, como: 'interes', fecha: '2026-12-08' });
+  assert.equal(saldoCuenta(cuenta, [...movs, mov]), saldoReal);
+});
+
+test('fechasDeActualizacion: únicas, ordenadas, solo de esa cuenta y sin borradas', () => {
+  const movs = [
+    { tipo: 'interes', cuentaDestinoId: 'a', monto: 1, fecha: '2026-11-30', actualizacion: true },
+    { tipo: 'interes', cuentaDestinoId: 'a', monto: 1, fecha: '2026-11-01', actualizacion: true },
+    { tipo: 'ajuste', cuentaDestinoId: 'a', monto: 1, fecha: '2026-11-01', actualizacion: true },
+    { tipo: 'interes', cuentaDestinoId: 'a', monto: 1, fecha: '2026-11-15' }, // no es actualización
+    { tipo: 'interes', cuentaDestinoId: 'b', monto: 1, fecha: '2026-11-20', actualizacion: true },
+    { tipo: 'interes', cuentaDestinoId: 'a', monto: 1, fecha: '2026-11-25', actualizacion: true, borrado: true },
+    { tipo: 'gasto', cuentaOrigenId: 'a', monto: 1, fecha: '2026-11-10', actualizacion: true },
+  ];
+  assert.deepEqual(fechasDeActualizacion('a', movs), ['2026-11-01', '2026-11-10', '2026-11-30']);
+});
+
+// ---------------------------------------------------------------------------
+
+test('rendimiento implícito: caso simple sin aportes', () => {
+  // $ 100.000,00 durante 30 días con $ 1.000,00 de interés → 1 % en 30 días.
+  const cuenta = { id: 'inv', moneda: 'ARS', saldoInicial: 10000000 };
+  const movs = [{ tipo: 'interes', cuentaDestinoId: 'inv', monto: 100000, fecha: '2026-12-01' }];
+  const r = rendimientoImplicito(cuenta, movs, { desde: '2026-11-01', hasta: '2026-12-01' });
+  assert.equal(r.dias, 30);
+  assert.equal(r.rendimiento, 100000);
+  assert.equal(r.capitalPromedio, 10000000);
+  assert.ok(Math.abs(r.tasaPeriodo - 0.01) < 1e-12);
+  assert.ok(Math.abs(r.tna - (0.01 * 365) / 30) < 1e-12);
+  assert.ok(Math.abs(r.tea - (Math.pow(1.01, 365 / 30) - 1)) < 1e-12);
+});
+
+test('rendimiento implícito: los aportes se ponderan por los días que estuvieron', () => {
+  // Aporte de $ 50.000 a mitad de período (día 15 de 30): capital promedio = 100.000 + 50.000 × 0,5.
+  const cuenta = { id: 'inv', moneda: 'ARS', saldoInicial: 10000000 };
+  const movs = [
+    { tipo: 'ingreso', cuentaDestinoId: 'inv', monto: 5000000, fecha: '2026-11-16', categoriaId: 'sueldo' },
+    { tipo: 'interes', cuentaDestinoId: 'inv', monto: 125000, fecha: '2026-12-01' },
+  ];
+  const r = rendimientoImplicito(cuenta, movs, { desde: '2026-11-01', hasta: '2026-12-01' });
+  assert.equal(r.capitalPromedio, 12500000);
+  assert.ok(Math.abs(r.tasaPeriodo - 0.01) < 1e-12);
+});
+
+test('rendimiento implícito: movimientos fuera del período y retiros', () => {
+  const cuenta = { id: 'inv', moneda: 'ARS', saldoInicial: 0 };
+  const movs = [
+    { tipo: 'ingreso', cuentaDestinoId: 'inv', monto: 20000000, fecha: '2026-10-01', categoriaId: 'sueldo' }, // antes: ya está en el saldo inicial del período
+    { tipo: 'gasto', cuentaOrigenId: 'inv', monto: 10000000, fecha: '2026-11-11', categoriaId: 'comida' }, // retiro a los 10 días de 20
+    { tipo: 'interes', cuentaDestinoId: 'inv', monto: 150000, fecha: '2026-11-21' },
+    { tipo: 'interes', cuentaDestinoId: 'inv', monto: 999999, fecha: '2026-12-15' }, // después: se ignora
+  ];
+  const r = rendimientoImplicito(cuenta, movs, { desde: '2026-11-01', hasta: '2026-11-21' });
+  assert.equal(r.dias, 20);
+  // capital = 200.000 − 100.000 × (20 − 10) / 20 = 150.000
+  assert.equal(r.capitalPromedio, 15000000);
+  assert.ok(Math.abs(r.tasaPeriodo - 0.01) < 1e-12);
+  assert.equal(r.rendimiento, 150000);
+});
+
+test('rendimiento implícito: pérdidas dan tasa negativa y casos no calculables dan null', () => {
+  const cuenta = { id: 'inv', moneda: 'ARS', saldoInicial: 10000000 };
+  const perdida = [{ tipo: 'interes', cuentaDestinoId: 'inv', monto: -50000, fecha: '2026-11-11' }];
+  assert.ok(rendimientoImplicito(cuenta, perdida, { desde: '2026-11-01', hasta: '2026-11-11' }).tna < 0);
+  assert.equal(rendimientoImplicito(cuenta, [], { desde: '2026-11-01', hasta: '2026-11-01' }), null, 'cero días');
+  assert.equal(rendimientoImplicito(cuenta, [], { desde: '2026-11-05', hasta: '2026-11-01' }), null, 'período invertido');
+  assert.equal(rendimientoImplicito({ id: 'v', saldoInicial: 0 }, [], { desde: '2026-11-01', hasta: '2026-11-11' }), null, 'sin capital');
+});
+
+test('rendimiento entre las dos últimas actualizaciones de saldo', () => {
+  const cuenta = { id: 'bal', moneda: 'ARS', saldoInicial: 10000000 };
+  const actualizar = (fecha, dif) => movimientoDeActualizacion({ cuentaId: 'bal', diferencia: dif, como: 'interes', fecha });
+  const movs = [actualizar('2026-10-01', 0), actualizar('2026-11-01', 80000), actualizar('2026-12-01', 100000)];
+  const r = rendimientoUltimasActualizaciones(cuenta, movs);
+  assert.equal(r.desde, '2026-11-01');
+  assert.equal(r.hasta, '2026-12-01');
+  // base = saldo al 1/11 = 100.800,00 → 1.000 / 100.800 en 30 días
+  assert.ok(Math.abs(r.tasaPeriodo - 100000 / 10080000) < 1e-12);
+  assert.equal(rendimientoUltimasActualizaciones(cuenta, movs.slice(0, 1)), null, 'con una sola actualización no hay período');
+});
+
+// ---------------------------------------------------------------------------
+
+test('ultimaCuentaUsada', () => {
+  const movs = [
+    { tipo: 'gasto', cuentaOrigenId: 'gal', creadoEn: '2026-12-01T10:00:00Z' },
+    { tipo: 'gasto', cuentaOrigenId: 'efe', creadoEn: '2026-12-05T10:00:00Z' },
+    { tipo: 'gasto', cuentaOrigenId: 'gal', creadoEn: '2026-12-07T10:00:00Z', borrado: true },
+    { tipo: 'ingreso', cuentaDestinoId: 'gal', creadoEn: '2026-12-03T10:00:00Z' },
+    { tipo: 'gasto', cuentaOrigenId: 'old', creadoEn: '2026-12-08T10:00:00Z' }, // archivada
+  ];
+  assert.equal(ultimaCuentaUsada('gasto', movs, cuentas), 'efe');
+  assert.equal(ultimaCuentaUsada('ingreso', movs, cuentas), 'gal');
+  assert.equal(ultimaCuentaUsada('transferencia', movs, cuentas), null);
+});
+
+test('ordenarCategoriasPorUso: frecuentes primero, luego recientes, luego el orden fijo', () => {
+  const movs = [
+    { tipo: 'gasto', categoriaId: 'super', fecha: '2026-12-01' },
+    { tipo: 'gasto', categoriaId: 'super', fecha: '2026-12-02' },
+    { tipo: 'gasto', categoriaId: 'bondi', fecha: '2026-12-05' },
+    { tipo: 'gasto', categoriaId: 'comida', fecha: '2026-01-01' }, // fuera de los últimos 90 días
+    { tipo: 'gasto', categoriaId: 'bondi', fecha: '2026-12-06', borrado: true },
+  ];
+  const ids = (cs) => cs.map((c) => c.id);
+  assert.deepEqual(ids(ordenarCategoriasPorUso(categorias, movs, 'gasto', { hoy: '2026-12-08' })), ['super', 'bondi', 'comida']);
+  assert.deepEqual(ids(ordenarCategoriasPorUso(categorias, [], 'gasto', { hoy: '2026-12-08' })), ['comida', 'super', 'bondi']);
+  assert.deepEqual(ids(ordenarCategoriasPorUso(categorias, movs, 'ingreso', { hoy: '2026-12-08' })), ['sueldo']);
+});
+
+test('ordenarCategoriasPorUso: omite archivadas y borradas', () => {
+  const cats = [
+    { id: 'a', nombre: 'A', tipo: 'gasto', orden: 1, archivada: true },
+    { id: 'b', nombre: 'B', tipo: 'gasto', orden: 2, borrado: true },
+    { id: 'c', nombre: 'C', tipo: 'gasto', orden: 3 },
+  ];
+  assert.deepEqual(ordenarCategoriasPorUso(cats, [], 'gasto').map((c) => c.id), ['c']);
+});

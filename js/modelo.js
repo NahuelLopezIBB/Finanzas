@@ -1,0 +1,335 @@
+// Lógica pura del dominio: saldos, cambios de moneda, validaciones, intereses.
+// Sin DOM y sin acceso a la base: recibe arrays de registros y devuelve resultados.
+//
+// Convenciones de los movimientos (ver CLAUDE.md sección 3):
+//  - gasto:         sale `monto` de cuentaOrigenId.
+//  - ingreso:       entra `monto` a cuentaDestinoId.
+//  - transferencia: sale `monto` de cuentaOrigenId y entra a cuentaDestinoId (misma moneda).
+//  - cambio:        sale `monto` de cuentaOrigenId y entra `montoDestino` a cuentaDestinoId.
+//  - interes:       `monto` (puede ser negativo) se suma a cuentaDestinoId.
+//  - ajuste:        igual que interes, pero no cuenta como rendimiento.
+//  - actualizacion: marca opcional (true) en los movimientos creados desde "Actualizar saldo".
+//                   Permite saber en qué fechas se actualizó el saldo de una cuenta (y por lo
+//                   tanto calcular el rendimiento implícito entre dos actualizaciones).
+// Los saldos nunca se guardan: siempre se calculan acá.
+
+import { diasEntre, esFechaISO } from './formato.js';
+
+export const MONEDAS = ['ARS', 'USD'];
+export const TIPOS_MOVIMIENTO = ['gasto', 'ingreso', 'transferencia', 'cambio', 'interes', 'ajuste'];
+
+// ---------------------------------------------------------------------------
+// Saldos
+// ---------------------------------------------------------------------------
+
+/** Cambios que produce un movimiento sobre los saldos: [[cuentaId, delta], ...]. */
+export function deltasDeMovimiento(mov) {
+  if (mov.borrado) return [];
+  switch (mov.tipo) {
+    case 'gasto':
+      return [[mov.cuentaOrigenId, -mov.monto]];
+    case 'ingreso':
+      return [[mov.cuentaDestinoId, mov.monto]];
+    case 'transferencia':
+      return [[mov.cuentaOrigenId, -mov.monto], [mov.cuentaDestinoId, mov.monto]];
+    case 'cambio':
+      return [[mov.cuentaOrigenId, -mov.monto], [mov.cuentaDestinoId, mov.montoDestino]];
+    case 'interes':
+    case 'ajuste':
+      return [[mov.cuentaDestinoId, mov.monto]];
+    default:
+      return [];
+  }
+}
+
+/** Cuánto cambia el saldo de una cuenta por un movimiento. */
+export function efectoEnCuenta(mov, cuentaId) {
+  let total = 0;
+  for (const [id, delta] of deltasDeMovimiento(mov)) {
+    if (id === cuentaId) total += delta;
+  }
+  return total;
+}
+
+/**
+ * Saldo de una cuenta = saldoInicial + efecto de todos sus movimientos (no borrados).
+ * Con { hasta: 'AAAA-MM-DD' } se calcula el saldo al final de ese día.
+ */
+export function saldoCuenta(cuenta, movimientos, { hasta } = {}) {
+  let saldo = cuenta.saldoInicial ?? 0;
+  for (const mov of movimientos) {
+    if (hasta && mov.fecha > hasta) continue;
+    saldo += efectoEnCuenta(mov, cuenta.id);
+  }
+  return saldo;
+}
+
+/** Saldos de todas las cuentas en una sola pasada: { [cuentaId]: centavos }. */
+export function saldosPorCuenta(cuentas, movimientos) {
+  const saldos = {};
+  for (const c of cuentas) saldos[c.id] = c.saldoInicial ?? 0;
+  for (const mov of movimientos) {
+    for (const [id, delta] of deltasDeMovimiento(mov)) {
+      if (id in saldos) saldos[id] += delta;
+    }
+  }
+  return saldos;
+}
+
+/** Cuentas que se muestran y se ofrecen en los selectores. */
+export function cuentasActivas(cuentas) {
+  return cuentas.filter((c) => !c.borrado && !c.archivada);
+}
+
+/** Total por moneda de las cuentas activas: { ARS: centavos, USD: centavos }. */
+export function totalesPorMoneda(cuentas, saldos) {
+  const totales = { ARS: 0, USD: 0 };
+  for (const c of cuentasActivas(cuentas)) {
+    totales[c.moneda] += saldos[c.id] ?? 0;
+  }
+  return totales;
+}
+
+// ---------------------------------------------------------------------------
+// Cambio entre pesos y dólares
+// ---------------------------------------------------------------------------
+// El tipo de cambio se maneja como entero en centavos de peso por dólar
+// (121550 = $ 1.215,50 por US$ 1).
+
+/**
+ * Tipo de cambio implícito de una operación, en centavos de peso por dólar.
+ * `monedaOrigen` es la moneda de la cuenta de la que sale la plata.
+ * Devuelve null si algún monto no es positivo.
+ */
+export function tipoCambioImplicito(montoOrigen, montoDestino, monedaOrigen) {
+  if (!(montoOrigen > 0) || !(montoDestino > 0)) return null;
+  const centavosArs = monedaOrigen === 'ARS' ? montoOrigen : montoDestino;
+  const centavosUsd = monedaOrigen === 'ARS' ? montoDestino : montoOrigen;
+  return Math.round((centavosArs * 100) / centavosUsd);
+}
+
+/**
+ * Convierte un monto de una moneda a la otra con un tipo de cambio.
+ * `deMoneda` es la moneda del monto que se pasa: ARS → USD divide, USD → ARS multiplica.
+ */
+export function convertir(monto, deMoneda, tipoCambio) {
+  if (!(tipoCambio > 0)) return null;
+  return deMoneda === 'ARS'
+    ? Math.round((monto * 100) / tipoCambio)
+    : Math.round((monto * tipoCambio) / 100);
+}
+
+// ---------------------------------------------------------------------------
+// Validaciones
+// ---------------------------------------------------------------------------
+
+/**
+ * Valida un movimiento antes de guardarlo. Devuelve una lista de errores en español
+ * (vacía si está todo bien). `cuentas` y `categorias` son los registros existentes.
+ */
+export function validarMovimiento(mov, { cuentas, categorias }) {
+  const errores = [];
+  if (!TIPOS_MOVIMIENTO.includes(mov.tipo)) {
+    return ['El tipo de movimiento no es válido.'];
+  }
+  if (!esFechaISO(mov.fecha)) errores.push('La fecha no es válida.');
+  if (mov.nota != null && typeof mov.nota !== 'string') errores.push('La nota tiene que ser texto.');
+
+  const buscarCuenta = (id) => cuentas.find((c) => c.id === id && !c.borrado);
+  const origen = mov.cuentaOrigenId ? buscarCuenta(mov.cuentaOrigenId) : null;
+  const destino = mov.cuentaDestinoId ? buscarCuenta(mov.cuentaDestinoId) : null;
+
+  const requiereOrigen = ['gasto', 'transferencia', 'cambio'].includes(mov.tipo);
+  const requiereDestino = ['ingreso', 'transferencia', 'cambio', 'interes', 'ajuste'].includes(mov.tipo);
+  if (requiereOrigen && !origen) errores.push('Elegí la cuenta de origen.');
+  if (requiereDestino && !destino) {
+    errores.push(mov.tipo === 'ingreso' ? 'Elegí la cuenta donde entra la plata.' : 'Elegí la cuenta de destino.');
+  }
+
+  const montoEntero = Number.isSafeInteger(mov.monto);
+  if (['interes', 'ajuste'].includes(mov.tipo)) {
+    // Pueden ser negativos. El cero solo vale para registrar una actualización sin diferencia.
+    if (!montoEntero) errores.push('Ingresá un monto válido.');
+    else if (mov.monto === 0 && !mov.actualizacion) errores.push('El monto no puede ser cero.');
+  } else if (!montoEntero || mov.monto <= 0) {
+    errores.push('Ingresá un monto mayor a cero.');
+  }
+
+  if (mov.tipo === 'gasto' || mov.tipo === 'ingreso') {
+    const categoria = categorias.find((c) => c.id === mov.categoriaId && !c.borrado);
+    if (!categoria) errores.push('Elegí una categoría.');
+    else if (categoria.tipo !== mov.tipo) {
+      errores.push(mov.tipo === 'gasto' ? 'La categoría tiene que ser de gasto.' : 'La categoría tiene que ser de ingreso.');
+    }
+  }
+
+  if (mov.tipo === 'transferencia' && origen && destino) {
+    if (origen.id === destino.id) errores.push('La cuenta de origen y la de destino no pueden ser la misma.');
+    else if (origen.moneda !== destino.moneda) {
+      errores.push('Solo se puede transferir entre cuentas de la misma moneda. Para pasar de pesos a dólares usá Cambio.');
+    }
+  }
+
+  if (mov.tipo === 'cambio') {
+    if (origen && destino && origen.moneda === destino.moneda) {
+      errores.push('Un cambio necesita una cuenta en pesos y otra en dólares.');
+    }
+    if (!Number.isSafeInteger(mov.montoDestino) || mov.montoDestino <= 0) {
+      errores.push('Ingresá el monto que entra en la cuenta de destino.');
+    }
+  }
+
+  return errores;
+}
+
+// ---------------------------------------------------------------------------
+// Actualizar saldo (cuentas de inversión)
+// ---------------------------------------------------------------------------
+
+/** Diferencia entre el saldo real que informa el banco/broker y el registrado en la app. */
+export function diferenciaDeSaldo(saldoRegistrado, saldoReal) {
+  return saldoReal - saldoRegistrado;
+}
+
+/**
+ * Qué se le ofrece a la persona según la diferencia:
+ *  - positiva → se sugiere registrarla como interés (se puede cambiar a ajuste).
+ *  - negativa → se pregunta: pérdida / rendimiento negativo (interes), ajuste, o gasto no cargado.
+ *  - cero     → no hay nada que registrar (igual se puede dejar constancia de la actualización).
+ */
+export function opcionesDeActualizacion(diferencia) {
+  if (diferencia > 0) return { sugerida: 'interes', opciones: ['interes', 'ajuste'], preguntar: false };
+  if (diferencia < 0) return { sugerida: null, opciones: ['interes', 'ajuste', 'gasto'], preguntar: true };
+  return { sugerida: null, opciones: [], preguntar: false };
+}
+
+/**
+ * Arma los datos del movimiento (sin id ni fechas de auditoría) que resuelve una actualización.
+ * `como`: 'interes' | 'ajuste' | 'gasto' (el gasto solo para diferencias negativas y requiere categoría).
+ * Siempre queda marcado con actualizacion: true.
+ */
+export function movimientoDeActualizacion({ cuentaId, diferencia, como, fecha, nota = '', categoriaId = null }) {
+  if (!Number.isSafeInteger(diferencia)) throw new Error('La diferencia tiene que ser un entero en centavos.');
+  if (diferencia === 0) {
+    return { tipo: 'interes', fecha, cuentaDestinoId: cuentaId, monto: 0, nota, actualizacion: true };
+  }
+  if (como === 'gasto') {
+    if (diferencia > 0) throw new Error('Una diferencia positiva no puede ser un gasto.');
+    return { tipo: 'gasto', fecha, cuentaOrigenId: cuentaId, monto: -diferencia, categoriaId, nota, actualizacion: true };
+  }
+  if (como !== 'interes' && como !== 'ajuste') throw new Error(`Tipo de resolución inválido: ${como}`);
+  return { tipo: como, fecha, cuentaDestinoId: cuentaId, monto: diferencia, nota, actualizacion: true };
+}
+
+/** Fechas (únicas, ordenadas) en las que se actualizó el saldo de una cuenta. */
+export function fechasDeActualizacion(cuentaId, movimientos) {
+  const fechas = new Set();
+  for (const m of movimientos) {
+    if (m.borrado || !m.actualizacion) continue;
+    if (m.cuentaOrigenId === cuentaId || m.cuentaDestinoId === cuentaId) fechas.add(m.fecha);
+  }
+  return [...fechas].sort();
+}
+
+/**
+ * Rendimiento de una cuenta entre dos fechas, como tasa anual aproximada (TNA equivalente).
+ *
+ * Método de Dietz modificado: el rendimiento (suma de los movimientos `interes` del período
+ * (desde, hasta]) se divide por el capital promedio, que es el saldo al final de `desde` más
+ * los aportes y retiros del período ponderados por los días que estuvieron en la cuenta.
+ * Los ajustes, gastos, ingresos y transferencias cuentan como aportes/retiros, no como rendimiento.
+ *
+ * Devuelve null si no se puede calcular (período sin días o capital promedio no positivo).
+ */
+export function rendimientoImplicito(cuenta, movimientos, { desde, hasta }) {
+  const dias = diasEntre(desde, hasta);
+  if (!(dias > 0)) return null;
+
+  let rendimiento = 0;
+  let aportesPonderados = 0;
+  for (const mov of movimientos) {
+    if (mov.borrado || mov.fecha <= desde || mov.fecha > hasta) continue;
+    const efecto = efectoEnCuenta(mov, cuenta.id);
+    if (efecto === 0) continue;
+    if (mov.tipo === 'interes') {
+      rendimiento += efecto;
+    } else {
+      const diasEnCuenta = dias - diasEntre(desde, mov.fecha);
+      aportesPonderados += (efecto * diasEnCuenta) / dias;
+    }
+  }
+
+  const base = saldoCuenta(cuenta, movimientos, { hasta: desde }) + aportesPonderados;
+  if (!(base > 0)) return null;
+
+  const tasaPeriodo = rendimiento / base;
+  return {
+    desde,
+    hasta,
+    dias,
+    rendimiento,
+    capitalPromedio: Math.round(base),
+    tasaPeriodo,
+    tna: (tasaPeriodo * 365) / dias,
+    tea: Math.pow(1 + tasaPeriodo, 365 / dias) - 1,
+  };
+}
+
+/** Rendimiento implícito entre las dos últimas actualizaciones de saldo de la cuenta (o null). */
+export function rendimientoUltimasActualizaciones(cuenta, movimientos) {
+  const fechas = fechasDeActualizacion(cuenta.id, movimientos);
+  if (fechas.length < 2) return null;
+  return rendimientoImplicito(cuenta, movimientos, {
+    desde: fechas[fechas.length - 2],
+    hasta: fechas[fechas.length - 1],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Ayudas para la carga rápida
+// ---------------------------------------------------------------------------
+
+/**
+ * Cuenta que se preselecciona: la última usada para ese tipo de movimiento
+ * (origen para gasto/transferencia/cambio, destino para ingreso; se puede forzar con `lado`).
+ * Devuelve null si no hay ninguna utilizable (el que llama usa la primera activa).
+ */
+export function ultimaCuentaUsada(tipo, movimientos, cuentas, lado = tipo === 'ingreso' ? 'destino' : 'origen') {
+  const clave = lado === 'destino' ? 'cuentaDestinoId' : 'cuentaOrigenId';
+  const activas = new Set(cuentasActivas(cuentas).map((c) => c.id));
+  let mejor = null;
+  for (const m of movimientos) {
+    if (m.borrado || m.tipo !== tipo || !activas.has(m[clave])) continue;
+    if (!mejor || (m.creadoEn ?? '') > (mejor.creadoEn ?? '')) mejor = m;
+  }
+  return mejor ? mejor[clave] : null;
+}
+
+/**
+ * Categorías activas del tipo pedido, ordenadas para la grilla de carga rápida:
+ * primero las más usadas en los últimos `dias` días, luego las usadas hace menos tiempo,
+ * y por último las nunca usadas en el orden definido por la persona (`orden`).
+ */
+export function ordenarCategoriasPorUso(categorias, movimientos, tipo, { hoy, dias = 90 } = {}) {
+  const uso = new Map();
+  for (const m of movimientos) {
+    if (m.borrado || m.tipo !== tipo || !m.categoriaId) continue;
+    const u = uso.get(m.categoriaId) ?? { recientes: 0, ultima: '' };
+    if (!hoy || diasEntre(m.fecha, hoy) <= dias) u.recientes += 1;
+    if (m.fecha > u.ultima) u.ultima = m.fecha;
+    uso.set(m.categoriaId, u);
+  }
+  const vacio = { recientes: 0, ultima: '' };
+  return categorias
+    .filter((c) => c.tipo === tipo && !c.borrado && !c.archivada)
+    .sort((a, b) => {
+      const ua = uso.get(a.id) ?? vacio;
+      const ub = uso.get(b.id) ?? vacio;
+      return (
+        ub.recientes - ua.recientes ||
+        (ub.ultima > ua.ultima ? 1 : ub.ultima < ua.ultima ? -1 : 0) ||
+        (a.orden ?? 0) - (b.orden ?? 0) ||
+        a.nombre.localeCompare(b.nombre, 'es')
+      );
+    });
+}
