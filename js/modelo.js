@@ -420,6 +420,10 @@ export function validarCategoria(datos, { categorias, idActual = null }) {
   if (!COLOR_HEX.test(datos.color ?? '')) errores.push('Elegí un color.');
   const existente = idActual ? categorias.find((c) => c.id === idActual) : null;
   if (existente && existente.tipo !== datos.tipo) errores.push('No se puede cambiar el tipo de una categoría.');
+  if (datos.presupuesto != null) {
+    if (datos.tipo !== 'gasto') errores.push('Solo las categorías de gasto tienen presupuesto.');
+    else if (!Number.isSafeInteger(datos.presupuesto) || datos.presupuesto <= 0) errores.push('El presupuesto tiene que ser mayor a cero.');
+  }
   return errores;
 }
 
@@ -631,4 +635,36 @@ export function interesesAutomaticos(cuenta, movimientos, hasta, { maxDias = 370
     dia = sumarDias(dia, 1);
   }
   return { movimientos: generados, hasta: ultimo };
+}
+
+// ---------------------------------------------------------------------------
+// Presupuesto mensual por categoría
+// ---------------------------------------------------------------------------
+// La categoría de gasto guarda `presupuesto` (centavos de pesos por mes, o null). Solo cuentan
+// los gastos hechos desde cuentas en pesos: una categoría no tiene moneda propia.
+
+/**
+ * Estado del presupuesto de cada categoría de gasto que tiene uno, para el mes 'AAAA-MM'.
+ * Devuelve [{ categoria, presupuesto, gastado, restante, porcentaje, estado }] con el más
+ * avanzado primero. estado: 'ok' (< 80 %), 'cerca' (80–99 %), 'pasado' (≥ 100 %).
+ */
+export function estadoPresupuestos(categorias, movimientos, cuentas, mes) {
+  const gastado = new Map();
+  for (const m of movimientos) {
+    if (m.borrado || m.tipo !== 'gasto' || !m.fecha.startsWith(mes)) continue;
+    const cuenta = cuentas.find((c) => c.id === m.cuentaOrigenId);
+    if (cuenta?.moneda !== 'ARS') continue;
+    gastado.set(m.categoriaId, (gastado.get(m.categoriaId) ?? 0) + m.monto);
+  }
+  return categorias
+    .filter((c) => !c.borrado && !c.archivada && c.tipo === 'gasto' && c.presupuesto > 0)
+    .map((categoria) => {
+      const g = gastado.get(categoria.id) ?? 0;
+      const porcentaje = Math.floor((g * 100) / categoria.presupuesto);
+      return {
+        categoria, presupuesto: categoria.presupuesto, gastado: g, restante: categoria.presupuesto - g, porcentaje,
+        estado: porcentaje >= 100 ? 'pasado' : porcentaje >= 80 ? 'cerca' : 'ok',
+      };
+    })
+    .sort((a, b) => b.porcentaje - a.porcentaje || a.categoria.nombre.localeCompare(b.categoria.nombre, 'es'));
 }

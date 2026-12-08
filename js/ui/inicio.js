@@ -8,9 +8,10 @@ import { abrirActualizarSaldo, abrirRegistrarInteres, textoRendimiento } from '.
 import { ETIQUETA_MONEDA } from './etiquetas.js';
 import { avisoDeRespaldo } from './respaldoUI.js';
 import * as db from '../db.js';
-import { formatearMonto } from '../formato.js';
+import { formatearMonto, hoy, mesDe, nombreMes } from '../formato.js';
 import {
   cuentasActivas, saldosPorCuenta, totalesPorMoneda, ordenarRecientesPrimero, rendimientoUltimasActualizaciones,
+  estadoPresupuestos,
 } from '../modelo.js';
 
 export async function renderInicio() {
@@ -26,6 +27,7 @@ export async function renderInicio() {
     avisoDeRespaldo({ ultimoRespaldo, hayDatos: cuentas.length > 0 || movimientos.length > 0 }),
     botonesRapidos(),
     activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, movimientos)),
+    tarjetaPresupuestos(ctx),
     ultimosMovimientos(ctx));
 }
 
@@ -81,4 +83,21 @@ function ultimosMovimientos(ctx) {
         alTocar: () => abrirFormularioMovimiento(m.tipo, { movimiento: m }),
       }))),
     ultimos.length > 0 && h('a', { class: 'btn secundario bloque', href: '#movimientos' }, 'Ver todos'));
+}
+
+function tarjetaPresupuestos(ctx) {
+  const mes = mesDe(hoy());
+  const estados = estadoPresupuestos(ctx.categorias, ctx.movimientos, ctx.cuentas, mes);
+  if (estados.length === 0) return null;
+  return h('section', { class: 'tarjeta' },
+    h('h2', {}, `Presupuesto de ${nombreMes(mes)}`),
+    estados.map((e) => h('div', { class: `presupuesto ${e.estado}` },
+      h('div', { class: 'presupuesto-cabecera' },
+        h('span', {}, `${e.categoria.emoji} ${e.categoria.nombre}`),
+        h('span', { class: 'monto' }, `${formatearMonto(e.gastado, 'ARS')} de ${formatearMonto(e.presupuesto, 'ARS')}`)),
+      h('div', { class: 'barra', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(e.porcentaje, 100) },
+        h('div', { class: 'barra-relleno', estilo: { width: `${Math.min(e.porcentaje, 100)}%` } })),
+      h('div', { class: 'ayuda' }, e.restante >= 0
+        ? `Te quedan ${formatearMonto(e.restante, 'ARS')} (${e.porcentaje} % usado)`
+        : `Te pasaste por ${formatearMonto(-e.restante, 'ARS')}`))));
 }

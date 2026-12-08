@@ -210,10 +210,16 @@ function formularioCategoria(ctx, categoria, tipoNuevo) {
     });
     const emoji = selectorEmoji({ valor: categoria?.emoji ?? '' });
     const color = paletaColores({ valor: categoria?.color ?? PALETA_COLORES[ctx.categorias.length % PALETA_COLORES.length] });
+    const presupuesto = campoMonto({ centavos: categoria?.presupuesto ?? null, moneda: 'ARS' });
     const errores = cajaErrores();
 
     async function guardar() {
       const datos = { nombre: nombre.value.trim(), tipo: tipoCat, emoji: emoji.valor(), color: color.valor() };
+      if (tipoCat === 'gasto') {
+        const p = presupuesto.vacio() ? null : presupuesto.valor();
+        if (p === null && !presupuesto.vacio()) return errores.mostrar(['El presupuesto no es válido.']);
+        datos.presupuesto = p;
+      }
       const lista = validarCategoria(datos, { categorias: ctx.categorias, idActual: categoria?.id ?? null });
       if (lista.length) return errores.mostrar(lista);
       if (nueva) {
@@ -253,6 +259,7 @@ function formularioCategoria(ctx, categoria, tipoNuevo) {
       campo('Nombre', nombre),
       campo('Emoji', emoji.el),
       campo('Color', color.el),
+      tipoCat === 'gasto' && campo('Presupuesto mensual (pesos)', presupuesto.el, 'Opcional. Se compara con lo que gastes en el mes desde cuentas en pesos.'),
       h('div', { class: 'acciones columna' },
         h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
         !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: archivar }, categoria.archivada ? 'Desarchivar' : 'Archivar'),

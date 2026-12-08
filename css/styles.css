@@ -493,3 +493,14 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
   cursor: pointer;
 }
 .lista-errores { margin: 0 0 16px; padding-left: 20px; font-size: 0.9rem; }
+
+/* ---------- Presupuestos ---------- */
+.presupuesto { margin-bottom: 14px; }
+.presupuesto:last-child { margin-bottom: 0; }
+.presupuesto-cabecera { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 600; margin-bottom: 6px; }
+.presupuesto-cabecera .monto { font-weight: 400; font-size: 0.9rem; color: var(--texto-suave); }
+.barra { height: 10px; border-radius: 999px; background: var(--superficie-2); overflow: hidden; }
+.barra-relleno { height: 100%; border-radius: 999px; background: var(--primario); }
+.presupuesto.cerca .barra-relleno { background: #f59e0b; }
+.presupuesto.pasado .barra-relleno { background: var(--peligro); }
+.presupuesto .ayuda { margin: 4px 0 0; }
