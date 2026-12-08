@@ -13,7 +13,7 @@
 //                   tanto calcular el rendimiento implícito entre dos actualizaciones).
 // Los saldos nunca se guardan: siempre se calculan acá.
 
-import { diasEntre, esFechaISO, sumarDias } from './formato.js';
+import { diasEntre, esFechaISO, sumarDias, sumarMeses } from './formato.js';
 
 export const MONEDAS = ['ARS', 'USD'];
 export const TIPOS_MOVIMIENTO = ['gasto', 'ingreso', 'transferencia', 'cambio', 'interes', 'ajuste'];
@@ -667,4 +667,63 @@ export function estadoPresupuestos(categorias, movimientos, cuentas, mes) {
       };
     })
     .sort((a, b) => b.porcentaje - a.porcentaje || a.categoria.nombre.localeCompare(b.categoria.nombre, 'es'));
+}
+
+// ---------------------------------------------------------------------------
+// Reportes mensuales
+// ---------------------------------------------------------------------------
+
+function totalesDelMes(movimientos, cuentas, mes, moneda) {
+  const r = { gastos: 0, ingresos: 0, porCategoria: new Map() };
+  for (const m of movimientos) {
+    if (m.borrado || (m.tipo !== 'gasto' && m.tipo !== 'ingreso') || !m.fecha.startsWith(mes)) continue;
+    const cuenta = cuentas.find((c) => c.id === (m.tipo === 'gasto' ? m.cuentaOrigenId : m.cuentaDestinoId));
+    if (cuenta?.moneda !== moneda) continue;
+    if (m.tipo === 'ingreso') { r.ingresos += m.monto; continue; }
+    r.gastos += m.monto;
+    r.porCategoria.set(m.categoriaId ?? null, (r.porCategoria.get(m.categoriaId ?? null) ?? 0) + m.monto);
+  }
+  return r;
+}
+
+/**
+ * Reporte de un mes ('AAAA-MM') en una moneda: totales y gasto por categoría, comparado con el mes
+ * anterior. Las transferencias, cambios, intereses y ajustes no cuentan (no son gasto ni ingreso).
+ * porCategoria: [{ categoria (o null si se borró), monto, porcentaje, anterior, variacion }] de mayor a menor;
+ * variacion es la diferencia con el mes anterior en % (null si el mes anterior no tuvo gasto en la categoría).
+ */
+export function reporteMensual(movimientos, cuentas, categorias, mes, moneda) {
+  const actual = totalesDelMes(movimientos, cuentas, mes, moneda);
+  const previo = totalesDelMes(movimientos, cuentas, sumarMeses(mes, -1), moneda);
+  const variacion = (a, b) => (b > 0 ? Math.round(((a - b) * 100) / b) : null);
+  const porCategoria = [...actual.porCategoria.entries()]
+    .map(([id, monto]) => {
+      const anterior = previo.porCategoria.get(id) ?? 0;
+      return {
+        categoria: categorias.find((c) => c.id === id) ?? null,
+        monto,
+        porcentaje: actual.gastos > 0 ? Math.round((monto * 100) / actual.gastos) : 0,
+        anterior,
+        variacion: variacion(monto, anterior),
+      };
+    })
+    .sort((a, b) => b.monto - a.monto);
+  return {
+    mes, moneda,
+    gastos: actual.gastos, ingresos: actual.ingresos, balance: actual.ingresos - actual.gastos,
+    gastosAnterior: previo.gastos, ingresosAnterior: previo.ingresos,
+    variacionGastos: variacion(actual.gastos, previo.gastos),
+    porCategoria,
+  };
+}
+
+/** Gastos e ingresos de los últimos `cantidad` meses terminando en `hasta` ('AAAA-MM'), del más viejo al más nuevo. */
+export function serieMensual(movimientos, cuentas, hasta, moneda, cantidad = 6) {
+  const serie = [];
+  for (let i = cantidad - 1; i >= 0; i--) {
+    const mes = sumarMeses(hasta, -i);
+    const t = totalesDelMes(movimientos, cuentas, mes, moneda);
+    serie.push({ mes, gastos: t.gastos, ingresos: t.ingresos });
+  }
+  return serie;
 }

@@ -175,6 +175,13 @@ export function mesDe(fechaISO) {
   return fechaISO.slice(0, 7);
 }
 
+/** Mes 'AAAA-MM' desplazado n meses (negativo = hacia atrás): ('2026-01', -1) → '2025-12'. */
+export function sumarMeses(mes, n) {
+  const [a, m] = mes.split('-').map(Number);
+  const total = a * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
 /** '2026-12' → 'diciembre 2026'. */
 export function nombreMes(mes) {
   const [a, m] = mes.split('-').map(Number);

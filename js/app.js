@@ -8,6 +8,7 @@ import { renderAjustes } from './ui/ajustes.js';
 import { renderInicio } from './ui/inicio.js';
 import { renderMovimientos } from './ui/movimientos.js';
 import { renderAhorro } from './ui/ahorro.js';
+import { renderReportes } from './ui/reportes.js';
 import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
 
 const PESTAÑAS = {
@@ -15,6 +16,7 @@ const PESTAÑAS = {
   movimientos: { titulo: 'Movimientos', render: renderMovimientos },
   ahorro: { titulo: 'Ahorro', render: renderAhorro },
   ajustes: { titulo: 'Ajustes', render: renderAjustes },
+  reportes: { titulo: 'Reportes', render: renderReportes, pestaña: 'movimientos' }, // pantalla secundaria
 };
 
 // Atajos del manifest (mantener apretado el ícono): abren directo el formulario.
@@ -44,7 +46,7 @@ async function mostrar() {
   titulo.textContent = pestaña.titulo;
   document.title = `${pestaña.titulo} · Finanzas`;
   for (const a of document.querySelectorAll('.tabs a')) {
-    if (a.dataset.tab === nombre) a.setAttribute('aria-current', 'page');
+    if (a.dataset.tab === (pestaña.pestaña ?? nombre)) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   // Se dibuja aparte y se intercambia al final; si mientras tanto cambió la pestaña, se descarta.

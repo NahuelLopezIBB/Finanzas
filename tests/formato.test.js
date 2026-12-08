@@ -128,3 +128,11 @@ test('etiquetaDia', () => {
   assert.equal(etiquetaDia('2026-12-05', h), 'sáb 5 dic');
   assert.equal(etiquetaDia('2025-12-05', h), 'vie 5 dic 2025');
 });
+
+import { sumarMeses } from '../js/formato.js';
+test('sumarMeses cruza años en ambos sentidos', () => {
+  assert.equal(sumarMeses('2026-01', -1), '2025-12');
+  assert.equal(sumarMeses('2026-12', 1), '2027-01');
+  assert.equal(sumarMeses('2026-05', -17), '2024-12');
+  assert.equal(sumarMeses('2026-05', 0), '2026-05');
+});

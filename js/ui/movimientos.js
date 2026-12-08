@@ -95,6 +95,7 @@ export async function renderMovimientos() {
 
   dibujar();
   return h('div', {},
+    h('a', { class: 'btn chico secundario', href: '#reportes' }, '📊 Reportes mensuales'),
     h('div', { class: 'filtros' }, busqueda, h('div', { class: 'filtros-selects' }, selects)),
     h('div', { class: 'fila-resumen' }, contador, limpiar),
     resumen,
