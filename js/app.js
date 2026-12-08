@@ -1,32 +1,46 @@
 // Arranque de la app y navegación entre pestañas.
 
 import { inicializarSiHaceFalta } from './db.js';
+import { h } from './ui/dom.js';
+import { alRefrescar } from './ui/navegacion.js';
+import { renderAjustes } from './ui/ajustes.js';
+
+const marcador = (texto) => async () => h('p', { class: 'vacio' }, `${texto}: próximamente.`);
 
 const PESTAÑAS = {
-  inicio: { titulo: 'Inicio' },
-  movimientos: { titulo: 'Movimientos' },
-  ahorro: { titulo: 'Ahorro' },
-  ajustes: { titulo: 'Ajustes' },
+  inicio: { titulo: 'Inicio', render: marcador('Inicio') },
+  movimientos: { titulo: 'Movimientos', render: marcador('Movimientos') },
+  ahorro: { titulo: 'Ahorro', render: marcador('Ahorro') },
+  ajustes: { titulo: 'Ajustes', render: renderAjustes },
 };
 
 const vista = document.getElementById('vista');
 const titulo = document.getElementById('titulo-vista');
+let numeroDeDibujo = 0;
 
 function pestañaActual() {
   const nombre = location.hash.replace('#', '');
   return nombre in PESTAÑAS ? nombre : 'inicio';
 }
 
-function mostrar() {
+async function mostrar() {
   const nombre = pestañaActual();
-  titulo.textContent = PESTAÑAS[nombre].titulo;
-  document.title = `${PESTAÑAS[nombre].titulo} · Finanzas`;
+  const pestaña = PESTAÑAS[nombre];
+  titulo.textContent = pestaña.titulo;
+  document.title = `${pestaña.titulo} · Finanzas`;
   for (const a of document.querySelectorAll('.tabs a')) {
     if (a.dataset.tab === nombre) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  // Las vistas reales se enchufan en las próximas etapas.
-  vista.innerHTML = `<p class="vacio">${PESTAÑAS[nombre].titulo}: próximamente.</p>`;
+  // Se dibuja aparte y se intercambia al final; si mientras tanto cambió la pestaña, se descarta.
+  const mio = ++numeroDeDibujo;
+  try {
+    const contenido = await pestaña.render();
+    if (mio === numeroDeDibujo) vista.replaceChildren(contenido);
+  } catch (error) {
+    console.error(error);
+    if (mio === numeroDeDibujo) vista.replaceChildren(h('p', { class: 'vacio' }, 'No se pudo mostrar esta pantalla. Probá recargar la app.'));
+  }
 }
 
 async function arrancar() {
@@ -34,10 +48,11 @@ async function arrancar() {
     await inicializarSiHaceFalta(); // crea las categorías por defecto la primera vez
   } catch (error) {
     console.error(error);
-    vista.innerHTML = '<p class="vacio">No se pudo abrir la base de datos del teléfono. Probá cerrar y volver a abrir la app.</p>';
+    vista.replaceChildren(h('p', { class: 'vacio' }, 'No se pudo abrir la base de datos del teléfono. Probá cerrar y volver a abrir la app.'));
     return;
   }
   window.addEventListener('hashchange', mostrar);
+  alRefrescar(mostrar);
   mostrar();
 }
 

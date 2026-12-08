@@ -6,13 +6,14 @@ Seguimiento del proyecto. Especificación completa en [CLAUDE.md](CLAUDE.md).
 
 - Servir la carpeta: `python -m http.server 8000` y abrir http://localhost:8000
 - Tests: `node --test` (en esta máquina Node está en `C:\Program Files\nodejs`, fuera del PATH).
+- Pruebas en navegador real (IndexedDB, interfaz): con el servidor andando, `node tests/navegador/correr.mjs http://localhost:8001/tests/navegador/db.html`. Usa Chrome headless y no necesita dependencias.
 
 ## Etapas de la Fase 1
 
 - [x] **0. Base**: git, esqueleto HTML/CSS, navegación por pestañas.
 - [x] **1. Lógica pura con tests** (`formato.js`, `modelo.js`): 38 tests pasando.
 - [x] **2. Datos** (`db.js`, `registros.js`, `defaults.js`): migraciones, borrado lógico, lotes atómicos y 21 categorías por defecto.
-- [ ] 3. Ajustes: cuentas y categorías.
+- [x] **3. Ajustes**: cuentas, categorías y tipo de cambio de referencia.
 - [ ] 4. Inicio y carga rápida (gasto / ingreso, deshacer).
 - [ ] 5. Transferencias y cambio US$/$.
 - [ ] 6. Intereses y "Actualizar saldo".
@@ -43,3 +44,7 @@ La sección 4.9 "Otros" de CLAUDE.md (tarjetas de crédito, recurrentes, presupu
   - Gastos (16): Supermercado 🛒, Comida afuera 🍔, Transporte 🚌, Auto y nafta ⛽, Alquiler y expensas 🏠, Servicios 💡, Internet y celular 📱, Salud 💊, Educación 📚, Ropa 👕, Salidas y ocio 🎉, Suscripciones 📺, Regalos 🎁, Mascotas 🐶, Impuestos y tasas 🧾, Otros gastos 🧩.
   - Ingresos (5): Sueldo 💰, Changas y extras 💼, Reintegros ↩️, Regalos recibidos 🎁, Otros ingresos ➕.
 - **Puerto 8000:** había otro `http.server` ocupándolo (no era mío), así que mis pruebas usan el 8001.
+- **Ajustes (etapa 3):** cuentas (crear, editar, archivar; la moneda no se puede cambiar si hay movimientos; al elegir tipo "Inversión" en una cuenta nueva se tilda "Ahorro" y se cambia el emoji, mientras la persona no los haya tocado), categorías (nombre, emoji, color; el tipo gasto/ingreso queda fijo; borrar con movimientos ofrece reasignar o archivar) y tipo de cambio de referencia (con fecha de actualización).
+- **Saldo inicial negativo:** se acepta si se escribe con "-", pero el teclado decimal de Android no trae ese signo; para un descubierto conviene cargar el saldo en 0 y usar "Actualizar saldo".
+- **Interfaz sin `innerHTML`:** todo se arma con `h()` (`js/ui/dom.js`), así las notas y nombres nunca se interpretan como HTML. Hojas y confirmaciones usan `<dialog>`; el botón "atrás" de Android cierra la hoja.
+- **Herramientas de prueba:** `tests/navegador/captura.mjs <url> <carpeta> [pasos.mjs]` abre la app con tamaño de teléfono, ejecuta pasos y saca capturas PNG (con `OSCURO=1` usa modo oscuro).

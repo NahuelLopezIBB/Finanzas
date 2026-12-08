@@ -333,3 +333,87 @@ export function ordenarCategoriasPorUso(categorias, movimientos, tipo, { hoy, di
       );
     });
 }
+
+// ---------------------------------------------------------------------------
+// Cuentas y categorías: validación y utilidades
+// ---------------------------------------------------------------------------
+
+export const TIPOS_CUENTA = ['banco', 'billetera', 'efectivo', 'inversion'];
+export const TIPOS_CATEGORIA = ['gasto', 'ingreso'];
+
+const COLOR_HEX = /^#[0-9a-f]{6}$/i;
+
+/** Primer emoji (o carácter) de lo que pegó la persona. Devuelve '' si no hay nada. */
+export function normalizarEmoji(texto) {
+  const limpio = String(texto ?? '').trim();
+  if (!limpio) return '';
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    const [primero] = new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(limpio);
+    return primero.segment;
+  }
+  return Array.from(limpio)[0];
+}
+
+function mismoNombre(a, b) {
+  return a.trim().localeCompare(b.trim(), 'es', { sensitivity: 'base' }) === 0;
+}
+
+/** Movimientos (no borrados) que usan una cuenta como origen o destino. */
+export function movimientosDeCuenta(movimientos, cuentaId) {
+  return movimientos.filter((m) => !m.borrado && (m.cuentaOrigenId === cuentaId || m.cuentaDestinoId === cuentaId));
+}
+
+/** Movimientos (no borrados) que usan una categoría. */
+export function movimientosDeCategoria(movimientos, categoriaId) {
+  return movimientos.filter((m) => !m.borrado && m.categoriaId === categoriaId);
+}
+
+/** Categorías a las que se pueden reasignar los movimientos de `categoria`: mismo tipo, activas, otra distinta. */
+export function categoriasParaReasignar(categorias, categoria) {
+  return categorias
+    .filter((c) => c.id !== categoria.id && c.tipo === categoria.tipo && !c.borrado && !c.archivada)
+    .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+}
+
+/**
+ * Valida los datos de una cuenta antes de guardarla. `idActual` es el id de la cuenta que se
+ * está editando (null si es nueva). Devuelve la lista de errores en español.
+ */
+export function validarCuenta(datos, { cuentas, movimientos = [], idActual = null }) {
+  const errores = [];
+  const nombre = (datos.nombre ?? '').trim();
+  if (!nombre) errores.push('Poné un nombre para la cuenta.');
+  else if (nombre.length > 40) errores.push('El nombre es demasiado largo (máximo 40 letras).');
+  else if (cuentas.some((c) => !c.borrado && c.id !== idActual && mismoNombre(c.nombre, nombre))) {
+    errores.push('Ya tenés una cuenta con ese nombre.');
+  }
+  if (!MONEDAS.includes(datos.moneda)) errores.push('Elegí la moneda de la cuenta.');
+  if (!TIPOS_CUENTA.includes(datos.tipo)) errores.push('Elegí el tipo de cuenta.');
+  if (!Number.isSafeInteger(datos.saldoInicial)) errores.push('El saldo inicial no es válido.');
+  if (!esFechaISO(datos.fechaSaldoInicial)) errores.push('La fecha del saldo inicial no es válida.');
+  if (!datos.emoji) errores.push('Elegí un emoji.');
+  if (!COLOR_HEX.test(datos.color ?? '')) errores.push('Elegí un color.');
+
+  const existente = idActual ? cuentas.find((c) => c.id === idActual) : null;
+  if (existente && existente.moneda !== datos.moneda && movimientosDeCuenta(movimientos, idActual).length > 0) {
+    errores.push('No se puede cambiar la moneda de una cuenta que ya tiene movimientos.');
+  }
+  return errores;
+}
+
+/** Valida los datos de una categoría. El tipo (gasto/ingreso) no se puede cambiar una vez creada. */
+export function validarCategoria(datos, { categorias, idActual = null }) {
+  const errores = [];
+  const nombre = (datos.nombre ?? '').trim();
+  if (!TIPOS_CATEGORIA.includes(datos.tipo)) errores.push('Elegí si es de gasto o de ingreso.');
+  if (!nombre) errores.push('Poné un nombre para la categoría.');
+  else if (nombre.length > 30) errores.push('El nombre es demasiado largo (máximo 30 letras).');
+  else if (categorias.some((c) => !c.borrado && c.id !== idActual && c.tipo === datos.tipo && mismoNombre(c.nombre, nombre))) {
+    errores.push('Ya tenés una categoría con ese nombre.');
+  }
+  if (!datos.emoji) errores.push('Elegí un emoji.');
+  if (!COLOR_HEX.test(datos.color ?? '')) errores.push('Elegí un color.');
+  const existente = idActual ? categorias.find((c) => c.id === idActual) : null;
+  if (existente && existente.tipo !== datos.tipo) errores.push('No se puede cambiar el tipo de una categoría.');
+  return errores;
+}

@@ -316,3 +316,98 @@ test('ordenarCategoriasPorUso: omite archivadas y borradas', () => {
   ];
   assert.deepEqual(ordenarCategoriasPorUso(cats, [], 'gasto').map((c) => c.id), ['c']);
 });
+
+// ---------------------------------------------------------------------------
+// Cuentas y categorías
+// ---------------------------------------------------------------------------
+
+import {
+  normalizarEmoji, movimientosDeCuenta, movimientosDeCategoria, categoriasParaReasignar,
+  validarCuenta, validarCategoria,
+} from '../js/modelo.js';
+
+test('normalizarEmoji se queda con el primer emoji', () => {
+  assert.equal(normalizarEmoji('🍔'), '🍔');
+  assert.equal(normalizarEmoji('  🍔 hamburguesa'), '🍔');
+  assert.equal(normalizarEmoji('👨‍👩‍👧 familia'), '👨‍👩‍👧', 'emoji compuesto');
+  assert.equal(normalizarEmoji('🛠️'), '🛠️', 'con selector de variación');
+  assert.equal(normalizarEmoji('🇦🇷'), '🇦🇷', 'bandera');
+  assert.equal(normalizarEmoji(''), '');
+  assert.equal(normalizarEmoji(null), '');
+});
+
+const cuentaOk = {
+  nombre: 'Brubank', moneda: 'ARS', tipo: 'billetera', saldoInicial: 0,
+  fechaSaldoInicial: '2026-12-08', emoji: '🏦', color: '#3b82f6', esAhorro: false,
+};
+
+test('validarCuenta: cuenta válida', () => {
+  assert.deepEqual(validarCuenta(cuentaOk, { cuentas }), []);
+  assert.deepEqual(validarCuenta({ ...cuentaOk, saldoInicial: -5000 }, { cuentas }), [], 'se permite saldo negativo');
+});
+
+test('validarCuenta: errores', () => {
+  const hay = (datos, fragmento, extra = {}) => {
+    const errores = validarCuenta({ ...cuentaOk, ...datos }, { cuentas, ...extra });
+    assert.ok(errores.some((e) => e.includes(fragmento)), `${JSON.stringify(errores)} debería incluir "${fragmento}"`);
+  };
+  hay({ nombre: '   ' }, 'nombre');
+  hay({ nombre: 'x'.repeat(41) }, 'largo');
+  hay({ nombre: 'galicia PESOS' }, 'Ya tenés', {});
+  hay({ moneda: 'EUR' }, 'moneda');
+  hay({ tipo: 'caja' }, 'tipo');
+  hay({ saldoInicial: 1.5 }, 'saldo inicial');
+  hay({ saldoInicial: null }, 'saldo inicial');
+  hay({ fechaSaldoInicial: '2026-02-31' }, 'fecha');
+  hay({ emoji: '' }, 'emoji');
+  hay({ color: 'rojo' }, 'color');
+});
+
+test('validarCuenta: editar la misma cuenta no choca con su propio nombre', () => {
+  assert.deepEqual(validarCuenta({ ...cuentaOk, nombre: 'Galicia pesos' }, { cuentas, idActual: 'gal' }), []);
+  const conBorrada = [...cuentas, { id: 'z', nombre: 'Brubank', moneda: 'ARS', borrado: true }];
+  assert.deepEqual(validarCuenta(cuentaOk, { cuentas: conBorrada }), [], 'una cuenta borrada no bloquea el nombre');
+});
+
+test('validarCuenta: no se cambia la moneda si hay movimientos', () => {
+  const movs = [{ tipo: 'gasto', cuentaOrigenId: 'gal', monto: 5, fecha: '2026-01-01' }];
+  const datos = { ...cuentaOk, nombre: 'Galicia pesos', moneda: 'USD' };
+  assert.ok(validarCuenta(datos, { cuentas, movimientos: movs, idActual: 'gal' }).some((e) => e.includes('moneda')));
+  assert.deepEqual(validarCuenta(datos, { cuentas, movimientos: [], idActual: 'gal' }), [], 'sin movimientos se puede');
+  const borrados = [{ ...movs[0], borrado: true }];
+  assert.deepEqual(validarCuenta(datos, { cuentas, movimientos: borrados, idActual: 'gal' }), [], 'los borrados no cuentan');
+});
+
+test('validarCategoria', () => {
+  const ok = { nombre: 'Café', tipo: 'gasto', emoji: '☕', color: '#a855f7' };
+  assert.deepEqual(validarCategoria(ok, { categorias }), []);
+  const hay = (datos, fragmento, extra = {}) => {
+    const errores = validarCategoria({ ...ok, ...datos }, { categorias, ...extra });
+    assert.ok(errores.some((e) => e.includes(fragmento)), `${JSON.stringify(errores)} debería incluir "${fragmento}"`);
+  };
+  hay({ nombre: '' }, 'nombre');
+  hay({ nombre: 'x'.repeat(31) }, 'largo');
+  hay({ nombre: 'comida' }, 'Ya tenés');
+  hay({ tipo: 'otro' }, 'gasto o de ingreso');
+  hay({ emoji: '' }, 'emoji');
+  hay({ color: '#12' }, 'color');
+  hay({ tipo: 'ingreso', nombre: 'Sueldo' }, 'Ya tenés');
+  hay({ tipo: 'ingreso', nombre: 'Comida' , }, 'tipo', { idActual: 'comida' });
+  // El mismo nombre en otro tipo está permitido.
+  assert.deepEqual(validarCategoria({ ...ok, tipo: 'ingreso', nombre: 'Comida' }, { categorias }), []);
+  // Editar sin cambiar el nombre.
+  assert.deepEqual(validarCategoria({ ...ok, nombre: 'Comida' }, { categorias, idActual: 'comida' }), []);
+});
+
+test('movimientos por cuenta / categoría y categorías para reasignar', () => {
+  const movs = [
+    { id: '1', tipo: 'gasto', cuentaOrigenId: 'gal', categoriaId: 'comida' },
+    { id: '2', tipo: 'transferencia', cuentaOrigenId: 'efe', cuentaDestinoId: 'gal' },
+    { id: '3', tipo: 'gasto', cuentaOrigenId: 'gal', categoriaId: 'comida', borrado: true },
+    { id: '4', tipo: 'ingreso', cuentaDestinoId: 'efe', categoriaId: 'sueldo' },
+  ];
+  assert.deepEqual(movimientosDeCuenta(movs, 'gal').map((m) => m.id), ['1', '2']);
+  assert.deepEqual(movimientosDeCategoria(movs, 'comida').map((m) => m.id), ['1']);
+  const cats = [...categorias, { id: 'arch', nombre: 'Vieja', tipo: 'gasto', archivada: true }];
+  assert.deepEqual(categoriasParaReasignar(cats, categorias[0]).map((c) => c.id), ['super', 'bondi']);
+});

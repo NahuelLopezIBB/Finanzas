@@ -1,0 +1,302 @@
+// Pestaña Ajustes: cuentas, categorías y tipo de cambio de referencia.
+
+import { h } from './dom.js';
+import { abrirHoja, cerrarHoja, confirmar, mostrarAviso } from './hoja.js';
+import {
+  campo, campoMonto, segmentado, paletaColores, selectorEmoji, interruptor, cajaErrores, fila,
+} from './componentes.js';
+import { ETIQUETA_MONEDA, ETIQUETA_TIPO_CUENTA, EMOJI_TIPO_CUENTA } from './etiquetas.js';
+import { refrescarVista } from './navegacion.js';
+import * as db from '../db.js';
+import { PALETA_COLORES } from '../defaults.js';
+import { formatearMonto, formatearFecha, formatearTipoCambio, hoy } from '../formato.js';
+import {
+  TIPOS_CUENTA, saldoCuenta, validarCuenta, validarCategoria, movimientosDeCuenta,
+  movimientosDeCategoria, categoriasParaReasignar,
+} from '../modelo.js';
+
+export async function renderAjustes() {
+  const [cuentas, categorias, movimientos, tipoCambio, tipoCambioFecha] = await Promise.all([
+    db.listar('cuentas'),
+    db.listar('categorias'),
+    db.listar('movimientos'),
+    db.leerConfig('tipoCambioReferencia'),
+    db.leerConfig('tipoCambioFecha'),
+  ]);
+  const ctx = { cuentas, categorias, movimientos };
+  return h('div', {},
+    seccionCuentas(ctx),
+    seccionCategorias(ctx),
+    seccionTipoCambio(tipoCambio, tipoCambioFecha));
+}
+
+// ---------------------------------------------------------------------------
+// Cuentas
+// ---------------------------------------------------------------------------
+
+function seccionCuentas(ctx) {
+  const activas = ctx.cuentas.filter((c) => !c.archivada).sort(porNombre);
+  const archivadas = ctx.cuentas.filter((c) => c.archivada).sort(porNombre);
+  const filaCuenta = (c) => fila({
+    emoji: c.emoji, color: c.color, titulo: c.nombre,
+    etiqueta: c.esAhorro ? 'Ahorro' : null,
+    detalle: `${ETIQUETA_MONEDA[c.moneda]} · ${ETIQUETA_TIPO_CUENTA[c.tipo]}`,
+    derecha: h('span', { class: 'monto' }, formatearMonto(saldoCuenta(c, ctx.movimientos), c.moneda)),
+    alTocar: () => formularioCuenta(ctx, c),
+  });
+  return h('section', { class: 'tarjeta' },
+    h('h2', {}, 'Cuentas'),
+    activas.length ? h('div', { class: 'lista' }, activas.map(filaCuenta)) : h('p', { class: 'vacio' }, 'Todavía no cargaste ninguna cuenta.'),
+    archivadas.length > 0 && h('details', { class: 'archivadas' },
+      h('summary', {}, `Archivadas (${archivadas.length})`),
+      h('div', { class: 'lista' }, archivadas.map(filaCuenta))),
+    h('button', { class: 'btn bloque', type: 'button', onclick: () => formularioCuenta(ctx, null) }, '+ Nueva cuenta'));
+}
+
+function formularioCuenta(ctx, cuenta) {
+  const nueva = !cuenta;
+  const tieneMovs = !nueva && movimientosDeCuenta(ctx.movimientos, cuenta.id).length > 0;
+  abrirHoja(nueva ? 'Nueva cuenta' : 'Editar cuenta', (cerrar) => {
+    let emojiTocado = !nueva;
+    let ahorroTocado = !nueva;
+
+    const nombre = h('input', {
+      type: 'text', maxlength: 40, autocomplete: 'off', placeholder: 'Ej: Galicia pesos',
+      value: cuenta?.nombre ?? '', 'aria-label': 'Nombre',
+    });
+    const moneda = segmentado({
+      opciones: [{ valor: 'ARS', etiqueta: 'Pesos ($)' }, { valor: 'USD', etiqueta: 'Dólares (US$)' }],
+      valor: cuenta?.moneda ?? 'ARS',
+      deshabilitado: tieneMovs,
+      alCambiar: (m) => saldo.ponerMoneda(m),
+    });
+    const tipo = segmentado({
+      opciones: TIPOS_CUENTA.map((t) => ({ valor: t, etiqueta: ETIQUETA_TIPO_CUENTA[t] })),
+      valor: cuenta?.tipo ?? 'banco',
+      alCambiar: (t) => {
+        if (!emojiTocado) {
+          emoji.poner(EMOJI_TIPO_CUENTA[t]);
+          emojiTocado = false; // fue un cambio automático, no una elección de la persona
+        }
+        if (!ahorroTocado) ahorro.poner(t === 'inversion');
+      },
+    });
+    const saldo = campoMonto({ centavos: cuenta?.saldoInicial ?? 0, moneda: moneda.valor() });
+    const fecha = h('input', { type: 'date', value: cuenta?.fechaSaldoInicial ?? hoy(), 'aria-label': 'Fecha del saldo inicial' });
+    const ahorro = interruptor({
+      texto: 'Mostrar en la pestaña Ahorro', valor: cuenta?.esAhorro ?? false,
+      alCambiar: () => { ahorroTocado = true; },
+    });
+    const emoji = selectorEmoji({
+      valor: cuenta?.emoji ?? EMOJI_TIPO_CUENTA.banco,
+      alCambiar: () => { emojiTocado = true; },
+    });
+    emojiTocado = !nueva; // el alCambiar inicial no cuenta como "tocado"
+    const color = paletaColores({ valor: cuenta?.color ?? PALETA_COLORES[ctx.cuentas.length % PALETA_COLORES.length] });
+    const errores = cajaErrores();
+
+    async function guardar() {
+      const datos = {
+        nombre: nombre.value.trim(),
+        moneda: moneda.valor(),
+        tipo: tipo.valor(),
+        esAhorro: ahorro.valor(),
+        saldoInicial: saldo.vacio() ? 0 : saldo.valor({ permitirNegativo: true }),
+        fechaSaldoInicial: fecha.value,
+        emoji: emoji.valor(),
+        color: color.valor(),
+      };
+      const lista = validarCuenta(datos, { cuentas: ctx.cuentas, movimientos: ctx.movimientos, idActual: cuenta?.id ?? null });
+      if (datos.saldoInicial === null && !lista.length) lista.push('El saldo inicial no es válido.');
+      if (lista.length) return errores.mostrar(lista);
+      if (nueva) await db.crear('cuentas', { ...datos, archivada: false });
+      else await db.actualizar('cuentas', cuenta.id, datos);
+      cerrar();
+      mostrarAviso('Cuenta guardada');
+      refrescarVista();
+    }
+
+    async function alternarArchivo() {
+      if (!cuenta.archivada) {
+        const saldoActual = saldoCuenta(cuenta, ctx.movimientos);
+        const ok = await confirmar({
+          titulo: `¿Archivar "${cuenta.nombre}"?`,
+          mensaje: `Deja de aparecer en los selectores y de sumarse en los totales${saldoActual !== 0 ? ` (tiene ${formatearMonto(saldoActual, cuenta.moneda)})` : ''}. El historial se conserva y podés desarchivarla cuando quieras.`,
+          textoOk: 'Archivar',
+        });
+        if (!ok) return;
+      }
+      await db.actualizar('cuentas', cuenta.id, { archivada: !cuenta.archivada });
+      cerrar();
+      mostrarAviso(cuenta.archivada ? 'Cuenta desarchivada' : 'Cuenta archivada');
+      refrescarVista();
+    }
+
+    return h('form', { onsubmit: (e) => { e.preventDefault(); guardar(); } },
+      errores.el,
+      campo('Nombre', nombre),
+      campo('Moneda', moneda.el, tieneMovs ? 'No se puede cambiar: la cuenta ya tiene movimientos.' : null),
+      campo('Tipo', tipo.el),
+      campo('Saldo inicial', saldo.el, 'El saldo que tenía la cuenta cuando empezaste a usarla en la app.'),
+      campo('Fecha del saldo inicial', fecha),
+      ahorro.el,
+      campo('Emoji', emoji.el),
+      campo('Color', color.el),
+      h('div', { class: 'acciones columna' },
+        h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
+        !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: alternarArchivo },
+          cuenta.archivada ? 'Desarchivar' : 'Archivar')),
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Categorías
+// ---------------------------------------------------------------------------
+
+function seccionCategorias(ctx) {
+  const grupo = (tipo, titulo) => {
+    const todas = ctx.categorias.filter((c) => c.tipo === tipo).sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+    const activas = todas.filter((c) => !c.archivada);
+    const archivadas = todas.filter((c) => c.archivada);
+    const filaCat = (c) => fila({ emoji: c.emoji, color: c.color, titulo: c.nombre, alTocar: () => formularioCategoria(ctx, c, tipo) });
+    return [
+      h('h3', { class: 'subtitulo' }, titulo),
+      h('div', { class: 'lista' }, activas.map(filaCat)),
+      archivadas.length > 0 && h('details', { class: 'archivadas' },
+        h('summary', {}, `Archivadas (${archivadas.length})`),
+        h('div', { class: 'lista' }, archivadas.map(filaCat))),
+      h('button', { class: 'btn secundario bloque', type: 'button', onclick: () => formularioCategoria(ctx, null, tipo) },
+        `+ Nueva categoría de ${tipo}`),
+    ];
+  };
+  return h('section', { class: 'tarjeta' },
+    h('h2', {}, 'Categorías'),
+    grupo('gasto', 'Gastos'),
+    grupo('ingreso', 'Ingresos'));
+}
+
+function formularioCategoria(ctx, categoria, tipoNuevo) {
+  const nueva = !categoria;
+  const tipoCat = categoria?.tipo ?? tipoNuevo;
+  abrirHoja(nueva ? `Nueva categoría de ${tipoCat}` : 'Editar categoría', (cerrar) => {
+    const nombre = h('input', {
+      type: 'text', maxlength: 30, autocomplete: 'off', placeholder: 'Ej: Kiosco', value: categoria?.nombre ?? '', 'aria-label': 'Nombre',
+    });
+    const emoji = selectorEmoji({ valor: categoria?.emoji ?? '' });
+    const color = paletaColores({ valor: categoria?.color ?? PALETA_COLORES[ctx.categorias.length % PALETA_COLORES.length] });
+    const errores = cajaErrores();
+
+    async function guardar() {
+      const datos = { nombre: nombre.value.trim(), tipo: tipoCat, emoji: emoji.valor(), color: color.valor() };
+      const lista = validarCategoria(datos, { categorias: ctx.categorias, idActual: categoria?.id ?? null });
+      if (lista.length) return errores.mostrar(lista);
+      if (nueva) {
+        const orden = Math.max(0, ...ctx.categorias.filter((c) => c.tipo === tipoCat).map((c) => c.orden ?? 0)) + 1;
+        await db.crear('categorias', { ...datos, orden, archivada: false });
+      } else {
+        await db.actualizar('categorias', categoria.id, datos);
+      }
+      cerrar();
+      mostrarAviso('Categoría guardada');
+      refrescarVista();
+    }
+
+    async function archivar() {
+      await db.actualizar('categorias', categoria.id, { archivada: !categoria.archivada });
+      cerrar();
+      mostrarAviso(categoria.archivada ? 'Categoría desarchivada' : 'Categoría archivada');
+      refrescarVista();
+    }
+
+    async function borrar() {
+      const usos = movimientosDeCategoria(ctx.movimientos, categoria.id);
+      if (usos.length === 0) {
+        const ok = await confirmar({ titulo: `¿Borrar "${categoria.nombre}"?`, mensaje: 'No tiene movimientos.', textoOk: 'Borrar', peligro: true });
+        if (!ok) return;
+        await db.borrar('categorias', categoria.id);
+        cerrar();
+        mostrarAviso('Categoría borrada');
+        refrescarVista();
+        return;
+      }
+      resolverCategoriaConMovimientos(ctx, categoria, usos);
+    }
+
+    return h('form', { onsubmit: (e) => { e.preventDefault(); guardar(); } },
+      errores.el,
+      campo('Nombre', nombre),
+      campo('Emoji', emoji.el),
+      campo('Color', color.el),
+      h('div', { class: 'acciones columna' },
+        h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
+        !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: archivar }, categoria.archivada ? 'Desarchivar' : 'Archivar'),
+        !nueva && h('button', { class: 'btn peligro', type: 'button', onclick: borrar }, 'Borrar')),
+    );
+  });
+}
+
+/** Una categoría con movimientos no se borra sin más: se reasignan los movimientos o se archiva. */
+function resolverCategoriaConMovimientos(ctx, categoria, usos) {
+  const destinos = categoriasParaReasignar(ctx.categorias, categoria);
+  abrirHoja(`"${categoria.nombre}" tiene movimientos`, (cerrar) => {
+    const destino = h('select', { 'aria-label': 'Categoría de destino' },
+      destinos.map((c) => h('option', { value: c.id }, `${c.emoji} ${c.nombre}`)));
+    async function reasignar() {
+      const operaciones = [
+        ...usos.map((m) => ({ store: 'movimientos', accion: 'actualizar', id: m.id, datos: { categoriaId: destino.value } })),
+        { store: 'categorias', accion: 'borrar', id: categoria.id },
+      ];
+      await db.guardarLote(operaciones);
+      cerrar();
+      mostrarAviso(`${usos.length} movimientos reasignados y categoría borrada`);
+      refrescarVista();
+    }
+    async function archivar() {
+      await db.actualizar('categorias', categoria.id, { archivada: true });
+      cerrar();
+      mostrarAviso('Categoría archivada');
+      refrescarVista();
+    }
+    return h('div', {},
+      h('p', {}, `Tiene ${usos.length} ${usos.length === 1 ? 'movimiento' : 'movimientos'}. ¿Qué querés hacer con ${usos.length === 1 ? 'ese' : 'esos'}?`),
+      destinos.length > 0 && h('div', {},
+        campo('Pasarlos a otra categoría', destino),
+        h('button', { class: 'btn bloque', type: 'button', onclick: reasignar }, 'Reasignar y borrar la categoría')),
+      h('div', { class: 'acciones columna' },
+        h('button', { class: 'btn secundario', type: 'button', onclick: archivar }, 'Solo archivarla (los movimientos quedan como están)'),
+        h('button', { class: 'btn secundario', type: 'button', onclick: () => cerrarHoja() }, 'Cancelar')));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tipo de cambio de referencia
+// ---------------------------------------------------------------------------
+
+function seccionTipoCambio(tipoCambio, fecha) {
+  const monto = campoMonto({ centavos: tipoCambio, moneda: 'ARS', placeholder: 'Pesos por dólar' });
+  const errores = cajaErrores();
+  async function guardar() {
+    const centavos = monto.valor();
+    if (!centavos || centavos <= 0) return errores.mostrar(['Ingresá cuántos pesos vale un dólar.']);
+    await db.guardarLote([
+      { store: 'config', accion: 'poner', datos: { clave: 'tipoCambioReferencia', valor: centavos } },
+      { store: 'config', accion: 'poner', datos: { clave: 'tipoCambioFecha', valor: hoy() } },
+    ]);
+    mostrarAviso('Tipo de cambio actualizado');
+    refrescarVista();
+  }
+  return h('section', { class: 'tarjeta' },
+    h('h2', {}, 'Tipo de cambio de referencia'),
+    h('p', { class: 'ayuda' }, tipoCambio
+      ? `${formatearTipoCambio(tipoCambio)} · actualizado el ${formatearFecha(fecha)}`
+      : 'Todavía no cargaste uno. Se usa solo para mostrar tu ahorro total en una moneda; no genera movimientos.'),
+    errores.el,
+    h('form', { onsubmit: (e) => { e.preventDefault(); guardar(); } },
+      campo('Pesos por dólar', monto.el),
+      h('button', { class: 'btn bloque', type: 'submit' }, 'Guardar')));
+}
+
+function porNombre(a, b) {
+  return a.nombre.localeCompare(b.nombre, 'es');
+}
