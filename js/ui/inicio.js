@@ -8,6 +8,7 @@ import { abrirActualizarSaldo, abrirRegistrarInteres, textoRendimiento } from '.
 import { ETIQUETA_MONEDA } from './etiquetas.js';
 import { avisoDeRespaldo } from './respaldoUI.js';
 import { tarjetaRecurrentes } from './recurrentesUI.js';
+import { tarjetaTarjetasInicio } from './tarjetas.js';
 import * as db from '../db.js';
 import { formatearMonto, hoy, mesDe, nombreMes } from '../formato.js';
 import {
@@ -16,10 +17,10 @@ import {
 } from '../modelo.js';
 
 export async function renderInicio() {
-  const [cuentas, categorias, movimientos, recurrentes, ultimoRespaldo] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('recurrentes'), db.leerConfig('ultimoRespaldo'),
+  const [cuentas, categorias, movimientos, recurrentes, tarjetas, compras, ultimoRespaldo] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('recurrentes'), db.listar('tarjetas'), db.listar('comprasTarjeta'), db.leerConfig('ultimoRespaldo'),
   ]);
-  const ctx = { cuentas, categorias, movimientos, recurrentes };
+  const ctx = { cuentas, categorias, movimientos, recurrentes, tarjetas, compras };
   const activas = cuentasActivas(cuentas);
   const saldos = saldosPorCuenta(cuentas, movimientos);
   const totales = totalesPorMoneda(cuentas, saldos);
@@ -30,6 +31,7 @@ export async function renderInicio() {
     tarjetaRecurrentes(ctx),
     activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, movimientos)),
     tarjetaPresupuestos(ctx),
+    tarjetaTarjetasInicio(ctx),
     ultimosMovimientos(ctx));
 }
 

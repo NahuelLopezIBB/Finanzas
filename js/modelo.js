@@ -783,3 +783,118 @@ export function validarRecurrente(datos, { cuentas, categorias }) {
   }
   return errores;
 }
+
+// ---------------------------------------------------------------------------
+// Tarjetas de crédito
+// ---------------------------------------------------------------------------
+// tarjeta: { nombre, cuentaPagoId (cuenta desde la que se debita; fija la moneda), diaCierre, diaVencimiento, archivada }
+// compra (comprasTarjeta): { tarjetaId, fecha, monto (total), cuotas, categoriaId, nota }
+// Las compras NO tocan los saldos. Cada cuota cae en un resumen, identificado por el mes de su cierre
+// ('AAAA-MM'). Al pagar un resumen se crean gastos (uno por categoría) en la cuenta de pago, marcados con
+// tarjetaId y resumen: así los reportes y presupuestos cuentan el gasto cuando se paga.
+
+const conDia = (mes, dia) => `${mes}-${String(Math.min(dia, diasDelMes(mes))).padStart(2, '0')}`;
+
+/** Fecha de cierre del resumen del mes 'AAAA-MM' (el día 31 cae el último día en meses cortos). */
+export function fechaDeCierre(tarjeta, mes) {
+  return conDia(mes, tarjeta.diaCierre);
+}
+
+/** Resumen ('AAAA-MM' del cierre) en el que cae una compra hecha en `fecha`: hasta el día de cierre inclusive entra en el del mes. */
+export function resumenDeFecha(tarjeta, fecha) {
+  const mes = fecha.slice(0, 7);
+  return fecha <= fechaDeCierre(tarjeta, mes) ? mes : sumarMeses(mes, 1);
+}
+
+/** Vencimiento del resumen que cierra en `mesCierre`: el mismo mes si el día de vencimiento es posterior al de cierre, si no el siguiente. */
+export function fechaDeVencimiento(tarjeta, mesCierre) {
+  return conDia(tarjeta.diaVencimiento > tarjeta.diaCierre ? mesCierre : sumarMeses(mesCierre, 1), tarjeta.diaVencimiento);
+}
+
+/** Cuotas de una compra: [{ numero, de, monto, resumen }]. Los centavos sobrantes van a las primeras cuotas. */
+export function cuotasDeCompra(compra, tarjeta) {
+  const n = compra.cuotas;
+  const base = Math.floor(compra.monto / n);
+  const resto = compra.monto - base * n;
+  const primero = resumenDeFecha(tarjeta, compra.fecha);
+  return Array.from({ length: n }, (_, i) => ({
+    numero: i + 1, de: n, monto: base + (i < resto ? 1 : 0), resumen: sumarMeses(primero, i),
+  }));
+}
+
+/**
+ * Resúmenes de una tarjeta, del más viejo al más nuevo:
+ * [{ mes, cierre, vencimiento, total, items: [{ compra, cuota }], porCategoria: [{ categoriaId, monto }], pagado }].
+ * Un resumen está pagado si hay algún gasto no borrado con ese tarjetaId y resumen.
+ */
+export function resumenesDeTarjeta(tarjeta, compras, movimientos) {
+  const porMes = new Map();
+  for (const compra of compras) {
+    if (compra.borrado || compra.tarjetaId !== tarjeta.id) continue;
+    for (const cuota of cuotasDeCompra(compra, tarjeta)) {
+      if (!porMes.has(cuota.resumen)) porMes.set(cuota.resumen, []);
+      porMes.get(cuota.resumen).push({ compra, cuota });
+    }
+  }
+  return [...porMes.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([mes, items]) => {
+      const categorias = new Map();
+      for (const { compra, cuota } of items) categorias.set(compra.categoriaId, (categorias.get(compra.categoriaId) ?? 0) + cuota.monto);
+      return {
+        mes,
+        cierre: fechaDeCierre(tarjeta, mes),
+        vencimiento: fechaDeVencimiento(tarjeta, mes),
+        total: items.reduce((suma, { cuota }) => suma + cuota.monto, 0),
+        items: items.sort((a, b) => b.compra.fecha.localeCompare(a.compra.fecha)),
+        porCategoria: [...categorias.entries()].map(([categoriaId, monto]) => ({ categoriaId, monto })),
+        pagado: movimientos.some((x) => !x.borrado && x.tarjetaId === tarjeta.id && x.resumen === mes),
+      };
+    });
+}
+
+/** Resumen de la tarjeta: sus resúmenes, el próximo a pagar (el impago más viejo) y la deuda total (cuotas futuras incluidas). */
+export function estadoDeTarjeta(tarjeta, compras, movimientos) {
+  const resumenes = resumenesDeTarjeta(tarjeta, compras, movimientos);
+  const impagos = resumenes.filter((r) => !r.pagado);
+  return { resumenes, proximo: impagos[0] ?? null, deuda: impagos.reduce((suma, r) => suma + r.total, 0) };
+}
+
+/**
+ * Gastos que genera pagar un resumen desde una cuenta: uno por categoría y, si hay, uno más por los
+ * cargos extra (intereses, impuestos) = { monto, categoriaId }.
+ */
+export function movimientosDePago(tarjeta, resumen, { cuentaId, fecha, extra = null }) {
+  const base = { tipo: 'gasto', fecha, cuentaOrigenId: cuentaId, nota: `Resumen ${tarjeta.nombre} ${resumen.mes}`, tarjetaId: tarjeta.id, resumen: resumen.mes };
+  const lista = resumen.porCategoria.map((c) => ({ ...base, monto: c.monto, categoriaId: c.categoriaId }));
+  if (extra && extra.monto > 0) lista.push({ ...base, monto: extra.monto, categoriaId: extra.categoriaId, nota: `${base.nota} (cargos)` });
+  return lista;
+}
+
+const diaValido = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
+
+/** Valida los datos de una tarjeta. */
+export function validarTarjeta(datos, { cuentas, tarjetas = [], idActual = null }) {
+  const errores = [];
+  const nombre = (datos.nombre ?? '').trim();
+  if (!nombre) errores.push('Poné un nombre para la tarjeta (por ejemplo "Visa Galicia").');
+  else if (nombre.length > 40) errores.push('El nombre es demasiado largo (máximo 40 letras).');
+  else if (tarjetas.some((t) => !t.borrado && t.id !== idActual && mismoNombre(t.nombre, nombre))) errores.push('Ya tenés una tarjeta con ese nombre.');
+  if (!cuentas.some((c) => c.id === datos.cuentaPagoId && !c.borrado)) errores.push('Elegí la cuenta desde la que se paga.');
+  if (!diaValido(datos.diaCierre)) errores.push('El día de cierre tiene que estar entre 1 y 31.');
+  if (!diaValido(datos.diaVencimiento)) errores.push('El día de vencimiento tiene que estar entre 1 y 31.');
+  return errores;
+}
+
+/** Valida una compra con tarjeta. */
+export function validarCompra(datos, { categorias }) {
+  const errores = [];
+  if (!Number.isSafeInteger(datos.monto) || datos.monto <= 0) errores.push('Ingresá un monto mayor a cero.');
+  if (!Number.isInteger(datos.cuotas) || datos.cuotas < 1 || datos.cuotas > 60) errores.push('Las cuotas tienen que ser entre 1 y 60.');
+  else if (Number.isSafeInteger(datos.monto) && datos.monto > 0 && datos.monto < datos.cuotas) errores.push('El monto es demasiado chico para esa cantidad de cuotas.');
+  if (!esFechaISO(datos.fecha)) errores.push('La fecha no es válida.');
+  const categoria = categorias.find((c) => c.id === datos.categoriaId && !c.borrado);
+  if (!categoria) errores.push('Elegí una categoría.');
+  else if (categoria.tipo !== 'gasto') errores.push('La categoría tiene que ser de gasto.');
+  return errores;
+}

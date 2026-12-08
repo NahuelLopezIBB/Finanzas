@@ -531,3 +531,5 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .pendiente { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--borde); }
 .pendiente:last-of-type { border-bottom: 0; margin-bottom: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tarjeta > .botones-cuenta, .pendiente > .botones-cuenta { padding-left: 0; margin-top: 12px; }
+.pendiente > .botones-cuenta { padding-left: 64px; margin-top: 0; }
