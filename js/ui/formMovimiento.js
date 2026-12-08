@@ -3,9 +3,12 @@
 // categorías se muestran como grilla ordenada por uso.
 
 import { h } from './dom.js';
-import { abrirHoja, confirmar, mostrarAviso } from './hoja.js';
+import { abrirHoja, mostrarAviso } from './hoja.js';
 import { campo, campoMonto, segmentado, cajaErrores } from './componentes.js';
-import { refrescarVista } from './navegacion.js';
+import {
+  grillaCategorias, persistir, confirmarBorrado, campoComunes, botonesFinales,
+} from './formComun.js';
+import { formularioInteresAjuste } from './formSaldo.js';
 import * as db from '../db.js';
 import { formatearMonto, formatearTipoCambio, montoAInput, parsearMonto as parsearMontoTC, hoy } from '../formato.js';
 import {
@@ -33,6 +36,7 @@ export async function abrirFormularioMovimiento(tipo, { movimiento = null } = {}
   if (tipo === 'gasto' || tipo === 'ingreso') return formularioGastoIngreso(tipo, ctx, movimiento);
   if (tipo === 'transferencia') return formularioTransferencia(ctx, movimiento);
   if (tipo === 'cambio') return formularioCambio(ctx, movimiento);
+  if (tipo === 'interes' || tipo === 'ajuste') return formularioInteresAjuste(ctx, movimiento);
   mostrarAviso('Este tipo de movimiento todavía no se puede cargar.');
 }
 
@@ -53,23 +57,6 @@ function selectorCuenta(cuentas, valor, alCambiar) {
   return { el: select, valor: () => select.value };
 }
 
-/** Grilla de categorías (una sola elegible). */
-function grillaCategorias(categorias, valor) {
-  let actual = valor;
-  const botones = categorias.map((c) =>
-    h('button', {
-      type: 'button',
-      role: 'radio',
-      class: 'cat',
-      estilo: { '--color': c.color },
-      'aria-checked': String(c.id === actual),
-      onclick: () => {
-        actual = c.id;
-        categorias.forEach((x, i) => botones[i].setAttribute('aria-checked', String(x.id === actual)));
-      },
-    }, h('span', { class: 'emoji' }, c.emoji), h('span', { class: 'nombre' }, c.nombre)));
-  return { el: h('div', { class: 'grilla-categorias', role: 'radiogroup', 'aria-label': 'Categoría' }, botones), valor: () => actual };
-}
 
 function formularioGastoIngreso(tipo, ctx, movimiento) {
   const editando = Boolean(movimiento);
@@ -141,47 +128,7 @@ function formularioGastoIngreso(tipo, ctx, movimiento) {
 // Guardado y borrado compartidos
 // ---------------------------------------------------------------------------
 
-/** Crea o actualiza el movimiento, cierra la hoja y avisa (al crear, con "Deshacer"). */
-async function persistir({ datos, movimiento, cerrar, textoCreado }) {
-  if (movimiento) {
-    await db.actualizar('movimientos', movimiento.id, datos);
-    cerrar();
-    mostrarAviso('Cambios guardados');
-  } else {
-    const creado = await db.crear('movimientos', datos);
-    cerrar();
-    mostrarAviso(textoCreado, {
-      accion: {
-        texto: 'Deshacer',
-        alHacer: async () => {
-          await db.borrar('movimientos', creado.id);
-          mostrarAviso('Movimiento deshecho');
-          refrescarVista();
-        },
-      },
-    });
-  }
-  refrescarVista();
-}
 
-/** Pide confirmación y hace el borrado lógico (con "Deshacer"). */
-async function confirmarBorrado(movimiento, cerrar) {
-  const ok = await confirmar({
-    titulo: '¿Borrar este movimiento?',
-    mensaje: 'Deja de contar en los saldos. Después podés deshacerlo desde el aviso.',
-    textoOk: 'Borrar', peligro: true,
-  });
-  if (!ok) return;
-  await db.borrar('movimientos', movimiento.id);
-  cerrar();
-  mostrarAviso('Movimiento borrado', {
-    accion: {
-      texto: 'Deshacer',
-      alHacer: async () => { await db.restaurar('movimientos', movimiento.id); refrescarVista(); },
-    },
-  });
-  refrescarVista();
-}
 
 /** Lista desplegable de cuentas que se puede reemplazar (para filtrar por moneda). */
 function selectorCuentas(etiquetaAria) {
@@ -198,21 +145,7 @@ function selectorCuentas(etiquetaAria) {
   };
 }
 
-function campoComunes(movimiento) {
-  return {
-    nota: h('input', {
-      type: 'text', autocomplete: 'off', maxlength: 120, placeholder: 'Motivo (opcional)',
-      value: movimiento?.nota ?? '', 'aria-label': 'Motivo', enterkeyhint: 'done',
-    }),
-    fecha: h('input', { type: 'date', value: movimiento?.fecha ?? hoy(), 'aria-label': 'Fecha' }),
-  };
-}
 
-function botonesFinales(editando, textoGuardar, borrar) {
-  return h('div', { class: 'acciones columna' },
-    h('button', { class: 'btn', type: 'submit' }, editando ? 'Guardar cambios' : textoGuardar),
-    editando && h('button', { class: 'btn peligro', type: 'button', onclick: borrar }, 'Borrar'));
-}
 
 // ---------------------------------------------------------------------------
 // Transferencia entre cuentas propias (misma moneda)

@@ -422,3 +422,13 @@ details.archivadas summary { padding: 10px 0; color: var(--texto-suave); cursor:
 .cat .nombre { overflow-wrap: anywhere; }
 .cat[aria-checked="true"] { border-color: var(--color); background: color-mix(in srgb, var(--color) 35%, var(--fondo)); font-weight: 700; }
 .input-monto input.grande { font-size: 2rem; min-height: 64px; }
+
+/* ---------- Cuentas en Inicio y actualización de saldo ---------- */
+
+.bloque-cuenta { padding-bottom: 6px; }
+.bloque-cuenta + .bloque-cuenta { border-top: 1px solid var(--borde); padding-top: 6px; }
+.botones-cuenta { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 8px 4px 64px; }
+.total.chico { font-size: 1.2rem; }
+.diferencia { margin: -6px 0 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.diferencia.pos { color: var(--ingreso); }
+.diferencia.neg { color: var(--gasto); }

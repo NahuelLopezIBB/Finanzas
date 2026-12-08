@@ -4,10 +4,13 @@ import { h } from './dom.js';
 import { fila } from './componentes.js';
 import { filaMovimiento } from './filaMovimiento.js';
 import { abrirFormularioMovimiento } from './formMovimiento.js';
+import { abrirActualizarSaldo, abrirRegistrarInteres, textoRendimiento } from './formSaldo.js';
 import { ETIQUETA_MONEDA } from './etiquetas.js';
 import * as db from '../db.js';
 import { formatearMonto } from '../formato.js';
-import { cuentasActivas, saldosPorCuenta, totalesPorMoneda, ordenarRecientesPrimero } from '../modelo.js';
+import {
+  cuentasActivas, saldosPorCuenta, totalesPorMoneda, ordenarRecientesPrimero, rendimientoUltimasActualizaciones,
+} from '../modelo.js';
 
 export async function renderInicio() {
   const [cuentas, categorias, movimientos] = await Promise.all([
@@ -20,7 +23,7 @@ export async function renderInicio() {
 
   return h('div', {},
     botonesRapidos(),
-    activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales)),
+    activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, movimientos)),
     ultimosMovimientos(ctx));
 }
 
@@ -42,16 +45,27 @@ function sinCuentas() {
     h('a', { class: 'btn bloque', href: '#ajustes' }, 'Crear una cuenta'));
 }
 
-function tarjetaMoneda(moneda, activas, saldos, totales) {
+function tarjetaMoneda(moneda, activas, saldos, totales, movimientos) {
   const deMoneda = activas.filter((c) => c.moneda === moneda).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   if (deMoneda.length === 0) return null;
   return h('section', { class: 'tarjeta' },
     h('h2', {}, `Total en ${ETIQUETA_MONEDA[moneda].toLowerCase()}`),
     h('p', { class: 'total' }, formatearMonto(totales[moneda], moneda)),
-    h('div', { class: 'lista' }, deMoneda.map((c) => fila({
-      emoji: c.emoji, color: c.color, titulo: c.nombre,
-      derecha: h('span', { class: 'monto' }, formatearMonto(saldos[c.id], moneda)),
-    }))));
+    h('div', { class: 'lista' }, deMoneda.map((c) => bloqueCuenta(c, saldos[c.id], movimientos))));
+}
+
+/** Una cuenta con su saldo, el rendimiento implícito (si hay) y el botón "Actualizar saldo" a un toque. */
+function bloqueCuenta(cuenta, saldo, movimientos) {
+  const rendimiento = textoRendimiento(rendimientoUltimasActualizaciones(cuenta, movimientos));
+  return h('div', { class: 'bloque-cuenta' },
+    fila({
+      emoji: cuenta.emoji, color: cuenta.color, titulo: cuenta.nombre,
+      detalle: rendimiento,
+      derecha: h('span', { class: 'monto' }, formatearMonto(saldo, cuenta.moneda)),
+    }),
+    h('div', { class: 'botones-cuenta' },
+      h('button', { class: 'btn chico secundario', type: 'button', onclick: () => abrirActualizarSaldo(cuenta.id) }, 'Actualizar saldo'),
+      cuenta.tipo !== 'efectivo' && h('button', { class: 'btn chico secundario', type: 'button', onclick: () => abrirRegistrarInteres(cuenta.id) }, 'Registrar interés')));
 }
 
 function ultimosMovimientos(ctx) {
