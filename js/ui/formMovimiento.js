@@ -4,6 +4,7 @@
 
 import { h } from './dom.js';
 import { abrirHoja, mostrarAviso } from './hoja.js';
+import { refrescarVista } from './navegacion.js';
 import { campo, campoMonto, segmentado, cajaErrores } from './componentes.js';
 import {
   grillaCategorias, persistir, confirmarBorrado, campoComunes, botonesFinales,
@@ -13,7 +14,7 @@ import * as db from '../db.js';
 import { formatearMonto, formatearTipoCambio, montoAInput, parsearMonto as parsearMontoTC, hoy } from '../formato.js';
 import {
   cuentasActivas, validarMovimiento, ultimaCuentaUsada, ordenarCategoriasPorUso,
-  tipoCambioImplicito, convertir,
+  tipoCambioImplicito, convertir, validarCompra, resumenDeFecha, fechaDeCierre,
 } from '../modelo.js';
 
 const TITULOS = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso' };
@@ -24,10 +25,10 @@ const TITULOS_EDICION = { gasto: 'Editar gasto', ingreso: 'Editar ingreso' };
  * Si todavía no hay cuentas, manda a Ajustes.
  */
 export async function abrirFormularioMovimiento(tipo, { movimiento = null, plantilla = null, alCrear = null } = {}) {
-  const [cuentas, categorias, movimientos] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'),
+  const [cuentas, categorias, movimientos, tarjetas, ultimoMedio] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('tarjetas'), db.leerConfig('ultimoMedioGasto'),
   ]);
-  const ctx = { cuentas, categorias, movimientos };
+  const ctx = { cuentas, categorias, movimientos, tarjetas: tarjetas.filter((t) => !t.archivada), ultimoMedio };
   if (cuentasActivas(cuentas).length === 0) {
     mostrarAviso('Primero creá una cuenta en Ajustes');
     location.hash = '#ajustes';
@@ -40,19 +41,27 @@ export async function abrirFormularioMovimiento(tipo, { movimiento = null, plant
   mostrarAviso('Este tipo de movimiento todavía no se puede cargar.');
 }
 
-/** Selector de cuenta: botones si hay pocas cuentas, lista desplegable si hay muchas. */
-function selectorCuenta(cuentas, valor, alCambiar) {
+/**
+ * Selector de cuenta: botones si hay pocas opciones, lista desplegable si hay muchas.
+ * `tarjetas` (solo para gastos nuevos) se ofrecen como opciones extra con valor 'tarjeta:<id>'.
+ */
+function selectorCuenta(cuentas, valor, alCambiar, tarjetas = []) {
   const ordenadas = [...cuentas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  if (ordenadas.length <= 4) {
+  const tarjetasOrdenadas = [...tarjetas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  if (ordenadas.length + tarjetasOrdenadas.length <= 4) {
     const seg = segmentado({
-      opciones: ordenadas.map((c) => ({ valor: c.id, etiqueta: `${c.emoji} ${c.nombre}` })),
+      opciones: [
+        ...ordenadas.map((c) => ({ valor: c.id, etiqueta: `${c.emoji} ${c.nombre}` })),
+        ...tarjetasOrdenadas.map((t) => ({ valor: `tarjeta:${t.id}`, etiqueta: `💳 ${t.nombre}` })),
+      ],
       valor,
       alCambiar,
     });
     return { el: seg.el, valor: seg.valor };
   }
-  const select = h('select', { 'aria-label': 'Cuenta', onchange: () => alCambiar(select.value) },
-    ordenadas.map((c) => h('option', { value: c.id }, `${c.emoji} ${c.nombre} (${c.moneda})`)));
+  const select = h('select', { 'aria-label': 'Cuenta o tarjeta', onchange: () => alCambiar(select.value) },
+    ordenadas.map((c) => h('option', { value: c.id }, `${c.emoji} ${c.nombre} (${c.moneda})`)),
+    tarjetasOrdenadas.map((t) => h('option', { value: `tarjeta:${t.id}` }, `💳 ${t.nombre}`)));
   select.value = valor;
   return { el: select, valor: () => select.value };
 }
@@ -70,7 +79,13 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
   const actualDelMov = editando && ctx.cuentas.find((c) => c.id === movimiento[claveCuenta]);
   if (actualDelMov && !cuentasOfrecidas.includes(actualDelMov)) cuentasOfrecidas.push(actualDelMov);
 
+  // Los gastos nuevos también se pueden cargar con una tarjeta de crédito (queda como compra en cuotas).
+  const tarjetasOfrecidas = tipo === 'gasto' && !editando ? ctx.tarjetas : [];
+  const medioValido = (v) => (v?.startsWith('tarjeta:')
+    ? tarjetasOfrecidas.some((t) => `tarjeta:${t.id}` === v)
+    : activas.some((c) => c.id === v));
   const cuentaInicial = base?.[claveCuenta]
+    ?? (!base && medioValido(ctx.ultimoMedio) ? ctx.ultimoMedio : null)
     ?? ultimaCuentaUsada(tipo, ctx.movimientos, ctx.cuentas)
     ?? [...activas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))[0].id;
 
@@ -78,11 +93,21 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
   const categoriaDelMov = editando && ctx.categorias.find((c) => c.id === movimiento.categoriaId);
   if (categoriaDelMov && !ordenadas.includes(categoriaDelMov)) ordenadas.push(categoriaDelMov);
 
-  const monedaDe = (id) => ctx.cuentas.find((c) => c.id === id)?.moneda ?? 'ARS';
+  const tarjetaDe = (id) => (id?.startsWith('tarjeta:') ? ctx.tarjetas.find((t) => `tarjeta:${t.id}` === id) : null);
+  const monedaDe = (id) => {
+    const tarjeta = tarjetaDe(id);
+    return ctx.cuentas.find((c) => c.id === (tarjeta ? tarjeta.cuentaPagoId : id))?.moneda ?? 'ARS';
+  };
 
   abrirHoja(editando ? TITULOS_EDICION[tipo] : TITULOS[tipo], (cerrar) => {
-    const cuenta = selectorCuenta(cuentasOfrecidas, cuentaInicial, (id) => monto.ponerMoneda(monedaDe(id)));
+    const cuenta = selectorCuenta(cuentasOfrecidas, cuentaInicial, (id) => { monto.ponerMoneda(monedaDe(id)); mostrarCuotas(); }, tarjetasOfrecidas);
     const monto = campoMonto({ centavos: base?.monto ?? null, moneda: monedaDe(cuentaInicial), autofocus: !editando });
+    const cuotas = h('input', { type: 'text', inputmode: 'numeric', maxlength: 2, autocomplete: 'off', value: '1', 'aria-label': 'Cantidad de cuotas' });
+    const chipsCuotas = h('div', { class: 'chips' }, [1, 3, 6, 12].map((n) => h('button', {
+      class: 'btn chico secundario', type: 'button', onclick: () => { cuotas.value = String(n); },
+    }, n === 1 ? '1 pago' : `${n} cuotas`)));
+    const filaCuotas = h('div', { hidden: true }, campo('Cuotas', cuotas), chipsCuotas);
+    function mostrarCuotas() { filaCuotas.hidden = !tarjetaDe(cuenta.valor()); }
     monto.input.classList.add('grande');
     const categorias = grillaCategorias(ordenadas, base?.categoriaId ?? null);
     const nota = h('input', {
@@ -92,7 +117,28 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
     const fecha = h('input', { type: 'date', value: base?.fecha ?? hoy(), 'aria-label': 'Fecha' });
     const errores = cajaErrores();
 
+    async function guardarConTarjeta(tarjeta) {
+      const datos = {
+        tarjetaId: tarjeta.id, fecha: fecha.value, monto: monto.valor(),
+        cuotas: /^\d{1,2}$/.test(cuotas.value.trim()) ? Number(cuotas.value) : NaN,
+        categoriaId: categorias.valor(), nota: nota.value.trim(),
+      };
+      const lista = validarCompra(datos, ctx);
+      if (lista.length) return errores.mostrar(lista);
+      const creada = await db.crear('comprasTarjeta', datos);
+      await db.guardarConfig('ultimoMedioGasto', cuenta.valor());
+      await alCrear?.(creada);
+      cerrar();
+      const enResumen = resumenDeFecha(tarjeta, datos.fecha);
+      mostrarAviso(`Compra con ${tarjeta.nombre} de ${formatearMonto(datos.monto, monedaDe(cuenta.valor()))}${datos.cuotas > 1 ? ` en ${datos.cuotas} cuotas` : ''} guardada (resumen que cierra el ${fechaDeCierre(tarjeta, enResumen).split('-').reverse().join('/')})`, {
+        accion: { texto: 'Deshacer', alHacer: async () => { await db.borrar('comprasTarjeta', creada.id); mostrarAviso('Compra deshecha'); refrescarVista(); } },
+      });
+      refrescarVista();
+    }
+
     async function guardar() {
+      const tarjeta = tarjetaDe(cuenta.valor());
+      if (tarjeta) return guardarConTarjeta(tarjeta);
       const datos = {
         tipo,
         fecha: fecha.value,
@@ -104,6 +150,7 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
       const lista = validarMovimiento(datos, ctx);
       if (lista.length) return errores.mostrar(lista);
 
+      if (tipo === 'gasto' && !editando && tarjetasOfrecidas.length) await db.guardarConfig('ultimoMedioGasto', datos[claveCuenta]);
       await persistir({
         datos, movimiento, cerrar, alCrear,
         textoCreado: `${tipo === 'gasto' ? 'Gasto' : 'Ingreso'} de ${formatearMonto(datos.monto, monedaDe(cuenta.valor()))} guardado`,
@@ -111,11 +158,13 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
     }
 
     const borrar = () => confirmarBorrado(movimiento, cerrar);
+    mostrarCuotas();
 
     return h('form', { onsubmit: (e) => { e.preventDefault(); guardar(); } },
       errores.el,
       campo('Monto', monto.el),
-      cuentasOfrecidas.length > 1 && campo(tipo === 'gasto' ? 'Pagado desde' : 'Entra en', cuenta.el),
+      (cuentasOfrecidas.length > 1 || tarjetasOfrecidas.length > 0) && campo(tipo === 'gasto' ? 'Pagado con' : 'Entra en', cuenta.el),
+      filaCuotas,
       campo('Categoría', categorias.el),
       campo('Motivo', nota),
       campo('Fecha', fecha),

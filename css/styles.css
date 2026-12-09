@@ -541,3 +541,4 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .campo-ipc { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; flex-wrap: wrap; }
 .campo-ipc > span:first-child { flex: 1 0 100%; text-transform: capitalize; color: var(--texto-suave); }
 .campo-ipc input { flex: 1; min-width: 0; min-height: 40px; }
+.chips { margin-bottom: 12px; }
