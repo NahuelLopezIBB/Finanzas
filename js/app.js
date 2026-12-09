@@ -12,6 +12,7 @@ import { renderReportes } from './ui/reportes.js';
 import { renderTarjetas } from './ui/tarjetas.js';
 import { renderPatrimonio } from './ui/patrimonio.js';
 import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
+import { mostrarAviso } from './ui/hoja.js';
 
 const PESTAÑAS = {
   inicio: { titulo: 'Inicio', render: renderInicio },
@@ -74,10 +75,43 @@ async function protegerAlmacenamiento() {
   }
 }
 
-/** Guarda la app para usarla sin conexión. Con ?sinsw en la URL no se registra (para desarrollar). */
-function registrarServiceWorker() {
+/**
+ * Guarda la app para usarla sin conexión y avisa cuando hay una versión nueva. Con ?sinsw en la URL no se
+ * registra (para desarrollar). La versión nueva no se activa sola: la persona toca "Actualizar".
+ */
+async function registrarServiceWorker() {
   if (!('serviceWorker' in navigator) || location.search.includes('sinsw')) return;
-  navigator.serviceWorker.register('service-worker.js').catch((error) => console.warn('Service worker', error));
+  let registro;
+  try {
+    registro = await navigator.serviceWorker.register('service-worker.js');
+  } catch (error) {
+    console.warn('Service worker', error);
+    return;
+  }
+
+  let pidioActualizar = false;
+  let avisado = null;
+  const avisarSiHayNueva = () => {
+    // Si no había controlador, es la primera instalación: no hay nada que actualizar.
+    if (!registro.waiting || !navigator.serviceWorker.controller || avisado === registro.waiting) return;
+    avisado = registro.waiting;
+    mostrarAviso('Hay una versión nueva de la app', {
+      ms: 24 * 60 * 60 * 1000,
+      accion: { texto: 'Actualizar', alHacer: () => { pidioActualizar = true; registro.waiting?.postMessage('activar'); } },
+    });
+  };
+  avisarSiHayNueva();
+  registro.addEventListener('updatefound', () => {
+    const nuevo = registro.installing;
+    nuevo?.addEventListener('statechange', () => { if (nuevo.state === 'installed') avisarSiHayNueva(); });
+  });
+  // Al volver a la app se busca una versión nueva (si no, el navegador lo hace solo de vez en cuando).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registro.update().catch(() => {});
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (pidioActualizar) location.reload();
+  });
 }
 
 async function arrancar() {

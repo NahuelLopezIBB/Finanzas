@@ -1,7 +1,7 @@
 // Service worker: guarda los archivos de la app para que funcione sin conexión (offline-first).
 // La lista de archivos y la versión las mantiene `node tools/version.mjs`: no editar a mano.
 
-const VERSION = '90c89e36f847';
+const VERSION = '510eb8eaf962';
 const CACHE = `finanzas-${VERSION}`;
 const ARCHIVOS = [
   './',
@@ -47,6 +47,11 @@ self.addEventListener('install', (evento) => {
   // No se llama a skipWaiting(): la versión nueva se activa cuando se cierra la app, así una
   // pantalla abierta nunca mezcla archivos de dos versiones.
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARCHIVOS)));
+});
+
+// La página avisa "hay una versión nueva" y, cuando la persona toca "Actualizar", pide activarla.
+self.addEventListener('message', (evento) => {
+  if (evento.data === 'activar') self.skipWaiting();
 });
 
 self.addEventListener('activate', (evento) => {
