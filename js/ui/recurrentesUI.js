@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import { abrirHoja, confirmar, mostrarAviso } from './hoja.js';
-import { campo, campoMonto, segmentado, cajaErrores, fila } from './componentes.js';
+import { campo, campoMonto, segmentado, cajaErrores, fila, interruptor } from './componentes.js';
 import { grillaCategorias } from './formComun.js';
 import { abrirFormularioMovimiento } from './formMovimiento.js';
 import { refrescarVista } from './navegacion.js';
@@ -30,7 +30,7 @@ export function seccionRecurrentes(ctx) {
     const { categoria, moneda } = datosDeContexto(ctx, r);
     return fila({
       emoji: categoria?.emoji ?? '🔁', color: categoria?.color, titulo: r.nombre,
-      detalle: r.diaDelMes ? `Todos los ${r.diaDelMes} de cada mes` : 'Plantilla (sin recordatorio)',
+      detalle: `${r.diaDelMes ? `Avisa desde el ${r.diaDelMes} de cada mes` : 'Plantilla (sin recordatorio)'}${r.montoVariable ? ' · monto variable' : ''}`,
       derecha: h('span', { class: `monto ${r.tipo === 'gasto' ? 'neg' : 'pos'}` }, formatearMonto(r.monto, moneda)),
       alTocar: () => formularioRecurrente(ctx, r),
     });
@@ -73,13 +73,14 @@ function formularioRecurrente(ctx, recurrente) {
       valor: tipo,
       alCambiar: (t) => { tipo = t; dibujarCategorias(null); },
     });
+    const variable = interruptor({ texto: 'Monto variable (cambia todos los meses: luz, gas, expensas…)', valor: recurrente?.montoVariable ?? false });
     const errores = cajaErrores();
 
     async function guardar() {
       const textoDia = dia.value.trim();
       const datos = {
         nombre: nombre.value.trim(), tipo, monto: monto.valor(), cuentaId: cuenta.value,
-        categoriaId: categorias.valor(), nota: nota.value.trim(),
+        categoriaId: categorias.valor(), nota: nota.value.trim(), montoVariable: variable.valor(),
         diaDelMes: textoDia === '' ? null : (/^\d{1,2}$/.test(textoDia) ? Number(textoDia) : NaN),
       };
       const lista = validarRecurrente(datos, ctx);
@@ -109,10 +110,11 @@ function formularioRecurrente(ctx, recurrente) {
       errores.el,
       campo('Nombre', nombre),
       campo('Tipo', selTipo.el),
-      campo('Monto', monto.el, 'Si cambia cada mes, cargá el último y ajustalo al registrarlo.'),
+      campo('Monto', monto.el, 'Es el monto habitual (o el último, si es variable).'),
+      variable.el,
       campo('Cuenta', cuenta),
       campo('Categoría', contenedorCategorias),
-      campo('Día del mes', dia, 'Si el mes no tiene ese día (por ejemplo 31), vence el último día del mes.'),
+      campo('Día desde el que avisar', dia, 'La app te avisa desde ese día hasta que lo cargues, así sirve aunque te lo cobren cualquier día del mes. Si el mes no tiene ese día (por ejemplo 31), avisa el último día.'),
       campo('Motivo', nota),
       h('div', { class: 'acciones columna' },
         h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
@@ -131,16 +133,32 @@ export function tarjetaRecurrentes(ctx) {
   const plantillas = ctx.recurrentes.filter((r) => !r.archivada && r.diaDelMes == null).sort(porNombre);
   if (pendientes.length === 0 && plantillas.length === 0) return null;
 
-  const cargar = async (r, fecha) => {
-    const creado = await cargarRecurrente(r, fecha);
+  // El movimiento se fecha hoy (cuando se paga de verdad), no en el día desde el que empieza el aviso.
+  const cargar = async (r) => {
+    const creado = await cargarRecurrente(r, hoy());
     mostrarAviso(`${r.nombre} cargado`, {
       accion: { texto: 'Deshacer', alHacer: async () => { await deshacerCarga(r, creado); mostrarAviso('Carga deshecha'); refrescarVista(); } },
     });
     refrescarVista();
   };
-  const conOtroMonto = (r, fecha) => abrirFormularioMovimiento(r.tipo, {
-    plantilla: { ...movimientoDeRecurrente(r, fecha) },
-    alCrear: () => db.actualizar('recurrentes', r.id, { ultimoCargado: fecha.slice(0, 7) }),
+  // Abre el formulario con los datos del recurrente para elegir el monto (y la fecha) de este mes.
+  const conOtroMonto = (r) => abrirFormularioMovimiento(r.tipo, {
+    plantilla: movimientoDeRecurrente(r, hoy()),
+    alCrear: async (creado) => {
+      await db.actualizar('recurrentes', r.id, { ultimoCargado: hoy().slice(0, 7) });
+      if (creado.monto === r.monto) return;
+      if (r.montoVariable) { await db.actualizar('recurrentes', r.id, { monto: creado.monto }); return; }
+      // Se pregunta una vez que se cerró el formulario.
+      const moneda = datosDeContexto(ctx, r).moneda;
+      setTimeout(async () => {
+        const ok = await confirmar({
+          titulo: '¿Usar este monto como el habitual?',
+          mensaje: `${r.nombre}: de ${formatearMonto(r.monto, moneda)} a ${formatearMonto(creado.monto, moneda)}. Así el próximo mes ya viene con el monto nuevo.`,
+          textoOk: 'Sí, actualizar', textoCancelar: 'No, solo este mes',
+        });
+        if (ok) { await db.actualizar('recurrentes', r.id, { monto: creado.monto }); refrescarVista(); }
+      }, 400);
+    },
   });
 
   return h('section', { class: 'tarjeta' },
@@ -151,12 +169,14 @@ export function tarjetaRecurrentes(ctx) {
         return h('div', { class: 'pendiente' },
           fila({
             emoji: categoria?.emoji ?? '🔁', color: categoria?.color, titulo: r.nombre,
-            detalle: `Vence el ${formatearFecha(fecha)}`,
+            detalle: r.montoVariable ? `Monto variable · último: ${formatearMonto(r.monto, moneda)}` : `Pendiente desde el ${formatearFecha(fecha)}`,
             derecha: h('span', { class: `monto ${r.tipo === 'gasto' ? 'neg' : 'pos'}` }, formatearMonto(r.monto, moneda)),
           }),
           h('div', { class: 'botones-cuenta' },
-            h('button', { class: 'btn chico', type: 'button', onclick: () => cargar(r, fecha) }, 'Cargar'),
-            h('button', { class: 'btn chico secundario', type: 'button', onclick: () => conOtroMonto(r, fecha) }, 'Otro monto'),
+            r.montoVariable
+              ? h('button', { class: 'btn chico', type: 'button', onclick: () => conOtroMonto(r) }, 'Cargar…')
+              : [h('button', { class: 'btn chico', type: 'button', onclick: () => cargar(r) }, 'Cargar'),
+                h('button', { class: 'btn chico secundario', type: 'button', onclick: () => conOtroMonto(r) }, 'Otro monto')],
             h('button', { class: 'btn chico secundario', type: 'button', onclick: async () => { await omitirRecurrente(r, fecha.slice(0, 7)); refrescarVista(); } }, 'Omitir este mes')));
       })],
     plantillas.length > 0 && [
