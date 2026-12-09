@@ -98,3 +98,29 @@ test('validarFechasDeResumen', () => {
   assert.equal(validarFechasDeResumen('2026-12', { cierre: '2026-12-10', vencimiento: '2026-12-09' }).length, 1);
   assert.equal(validarFechasDeResumen('2026-12', { cierre: '', vencimiento: '' }).length, 2);
 });
+
+import { esPagoDeResumen, movimientosParaAnalisis, compraComoMovimiento, estadoPresupuestos, reporteMensual } from '../js/modelo.js';
+
+test('análisis: las compras cuentan en su mes (una cuota por mes) y el pago del resumen no se duplica', () => {
+  const c = compra({ id: 'x', fecha: '2026-12-30', monto: 90000, cuotas: 3, categoriaId: 'k' });
+  const pagoResumen = { id: 'p', tipo: 'gasto', fecha: '2027-01-05', monto: 30000, categoriaId: 'k', cuentaOrigenId: 'a', tarjetaId: 't', resumen: '2027-01', nota: 'Resumen Visa 2027-01', borrado: false };
+  const cargo = { id: 'q', tipo: 'gasto', fecha: '2027-01-05', monto: 1500, categoriaId: 'imp', cuentaOrigenId: 'a', tarjetaId: 't', resumen: '2027-01', nota: 'Resumen Visa 2027-01 (cargos)', cargo: true, borrado: false };
+  const normal = { id: 'n', tipo: 'gasto', fecha: '2027-01-10', monto: 500, categoriaId: 'k', cuentaOrigenId: 'a', borrado: false };
+  assert.equal(esPagoDeResumen(pagoResumen), true);
+  assert.equal(esPagoDeResumen(cargo), false);
+  assert.equal(esPagoDeResumen(normal), false);
+  const lista = movimientosParaAnalisis([pagoResumen, cargo, normal], [c, compra({ id: 'b', borrado: true })], [visa]);
+  assert.deepEqual(lista.filter((m) => m.id.startsWith('x#')).map((m) => [m.fecha, m.monto]), [['2026-12-30', 30000], ['2027-01-30', 30000], ['2027-02-28', 30000]]);
+  assert.ok(!lista.some((m) => m.id === 'p'));
+  assert.ok(lista.some((m) => m.id === 'q') && lista.some((m) => m.id === 'n'));
+  const cuentas = [{ id: 'a', moneda: 'ARS' }];
+  const cats = [{ id: 'k', nombre: 'K', tipo: 'gasto', presupuesto: 100000, archivada: false, borrado: false }];
+  const [e] = estadoPresupuestos(cats, lista, cuentas, '2027-01');
+  assert.equal(e.gastado, 30500, 'cuota de enero + gasto normal; sin el pago del resumen');
+  assert.equal(reporteMensual(lista, cuentas, cats, '2026-12', 'ARS').gastos, 30000);
+});
+
+test('compraComoMovimiento no afecta saldos y conserva los datos', () => {
+  const mov = compraComoMovimiento(compra({ cuotas: 3 }), visa);
+  assert.deepEqual([mov.tipo, mov.monto, mov.cuotas, mov.cuentaOrigenId], ['compraTarjeta', 100000, 3, 'a']);
+});

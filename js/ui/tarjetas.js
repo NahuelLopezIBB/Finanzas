@@ -71,6 +71,14 @@ function tarjetaCompleta(ctx, tarjeta) {
       h('button', { class: 'btn chico secundario', type: 'button', onclick: () => formularioTarjeta(ctx, tarjeta) }, 'Editar')));
 }
 
+/** Abre la edición de una compra desde otras pantallas (por ejemplo la lista de Movimientos). */
+export async function editarCompraTarjeta(compraId) {
+  const ctx = await cargarContexto();
+  const compra = ctx.compras.find((c) => c.id === compraId);
+  const tarjeta = compra && ctx.tarjetas.find((t) => t.id === compra.tarjetaId);
+  if (tarjeta) formularioCompra(ctx, tarjeta, compra);
+}
+
 // ---------------------------------------------------------------------------
 // Detalle de resúmenes
 // ---------------------------------------------------------------------------

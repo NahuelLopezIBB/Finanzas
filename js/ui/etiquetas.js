@@ -18,4 +18,5 @@ export const ETIQUETA_TIPO_MOVIMIENTO = {
   cambio: 'Cambio',
   interes: 'Interés',
   ajuste: 'Ajuste',
+  compraTarjeta: 'Compra con tarjeta',
 };

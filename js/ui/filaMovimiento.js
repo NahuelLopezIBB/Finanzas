@@ -8,7 +8,7 @@ import { tipoCambioImplicito } from '../modelo.js';
 const ICONOS = { transferencia: '🔁', cambio: '💱', interes: '📈', ajuste: '🛠️' };
 
 /** Datos de presentación de un movimiento (sin DOM): emoji, color, título, detalle, texto de monto y signo. */
-export function describirMovimiento(mov, { cuentas, categorias }) {
+export function describirMovimiento(mov, { cuentas, categorias, tarjetas }) {
   const cuenta = (id) => cuentas.find((c) => c.id === id);
   const origen = cuenta(mov.cuentaOrigenId);
   const destino = cuenta(mov.cuentaDestinoId);
@@ -44,6 +44,18 @@ export function describirMovimiento(mov, { cuentas, categorias }) {
         detalle: `${origen?.nombre ?? '—'} → ${destino?.nombre ?? '—'}${tc ? ` · ${formatearTipoCambio(tc)}` : ''}${nota}`,
         monto: `${formatearMonto(mov.monto, origen?.moneda)} → ${formatearMonto(mov.montoDestino, destino?.moneda)}`,
         signo: '',
+      };
+    }
+    case 'compraTarjeta': {
+      const categoria = categorias.find((c) => c.id === mov.categoriaId);
+      const tarjeta = (tarjetas ?? []).find((t) => t.id === mov.tarjetaId);
+      const moneda = cuenta(tarjeta?.cuentaPagoId)?.moneda;
+      const cuotas = mov.cuotas > 1 ? ` · ${mov.cuotas} cuotas de ${formatearMonto(Math.round(mov.monto / mov.cuotas), moneda)}` : '';
+      return {
+        emoji: categoria?.emoji ?? '❔', color: categoria?.color,
+        titulo: categoria?.nombre ?? 'Sin categoría',
+        detalle: `💳 ${tarjeta?.nombre ?? 'Tarjeta'}${cuotas}${nota}`,
+        monto: formatearMonto(mov.monto, moneda), signo: 'neg',
       };
     }
     case 'interes':

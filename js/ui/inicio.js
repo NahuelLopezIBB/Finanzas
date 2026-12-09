@@ -13,7 +13,7 @@ import * as db from '../db.js';
 import { formatearMonto, hoy, mesDe, nombreMes } from '../formato.js';
 import {
   cuentasActivas, saldosPorCuenta, totalesPorMoneda, ordenarRecientesPrimero, rendimientoUltimasActualizaciones,
-  estadoPresupuestos,
+  estadoPresupuestos, movimientosParaAnalisis,
 } from '../modelo.js';
 
 export async function renderInicio() {
@@ -91,7 +91,7 @@ function ultimosMovimientos(ctx) {
 
 function tarjetaPresupuestos(ctx) {
   const mes = mesDe(hoy());
-  const estados = estadoPresupuestos(ctx.categorias, ctx.movimientos, ctx.cuentas, mes);
+  const estados = estadoPresupuestos(ctx.categorias, movimientosParaAnalisis(ctx.movimientos, ctx.compras, ctx.tarjetas), ctx.cuentas, mes);
   if (estados.length === 0) return null;
   return h('section', { class: 'tarjeta' },
     h('h2', {}, `Presupuesto de ${nombreMes(mes)}`),

@@ -873,7 +873,7 @@ export function estadoDeTarjeta(tarjeta, compras, movimientos) {
 export function movimientosDePago(tarjeta, resumen, { cuentaId, fecha, extra = null }) {
   const base = { tipo: 'gasto', fecha, cuentaOrigenId: cuentaId, nota: `Resumen ${tarjeta.nombre} ${resumen.mes}`, tarjetaId: tarjeta.id, resumen: resumen.mes };
   const lista = resumen.porCategoria.map((c) => ({ ...base, monto: c.monto, categoriaId: c.categoriaId }));
-  if (extra && extra.monto > 0) lista.push({ ...base, monto: extra.monto, categoriaId: extra.categoriaId, nota: `${base.nota} (cargos)` });
+  if (extra && extra.monto > 0) lista.push({ ...base, monto: extra.monto, categoriaId: extra.categoriaId, nota: `${base.nota} (cargos)`, cargo: true });
   return lista;
 }
 
@@ -988,4 +988,44 @@ export function ajustarPorInflacion(serie, ipc, mesActual) {
   const ultimo = puntos[puntos.length - 1];
   const variacionReal = primero && primero.real > 0 ? Math.round(((ultimo.real - primero.real) * 100) / primero.real) : null;
   return { puntos, faltantes: [...faltantes].sort(), variacionReal };
+}
+
+// ---------------------------------------------------------------------------
+// Compras con tarjeta en presupuestos, reportes y listas
+// ---------------------------------------------------------------------------
+
+/** ¿Es un gasto generado al pagar un resumen? (los cargos de intereses e impuestos NO: esos son gasto real). */
+export function esPagoDeResumen(mov) {
+  return mov.tipo === 'gasto' && Boolean(mov.tarjetaId && mov.resumen) && !mov.cargo && !/\(cargos\)$/.test(mov.nota ?? '');
+}
+
+/**
+ * Movimientos tal como los ven los presupuestos y los reportes: el gasto de tarjeta se cuenta cuando se
+ * compra, no cuando se paga el resumen. Se quitan los gastos generados al pagar un resumen y se agrega una
+ * cuota por mes: la primera en el mes de la compra, las siguientes en los meses siguientes (con el mismo día).
+ */
+export function movimientosParaAnalisis(movimientos, compras, tarjetas) {
+  const lista = movimientos.filter((m) => !esPagoDeResumen(m));
+  for (const compra of compras) {
+    if (compra.borrado) continue;
+    const tarjeta = tarjetas.find((t) => t.id === compra.tarjetaId);
+    if (!tarjeta) continue;
+    const dia = Number(compra.fecha.slice(8, 10));
+    cuotasDeCompra(compra, tarjeta).forEach((cuota, i) => {
+      lista.push({
+        id: `${compra.id}#${cuota.numero}`, tipo: 'gasto', fecha: conDia(sumarMeses(compra.fecha.slice(0, 7), i), dia),
+        monto: cuota.monto, categoriaId: compra.categoriaId, cuentaOrigenId: tarjeta.cuentaPagoId, nota: compra.nota ?? '', borrado: false,
+      });
+    });
+  }
+  return lista;
+}
+
+/** Una compra con tarjeta como fila de la lista de Movimientos (tipo 'compraTarjeta'; no afecta saldos). */
+export function compraComoMovimiento(compra, tarjeta) {
+  return {
+    id: compra.id, tipo: 'compraTarjeta', fecha: compra.fecha, monto: compra.monto, cuotas: compra.cuotas,
+    categoriaId: compra.categoriaId, nota: compra.nota ?? '', tarjetaId: compra.tarjetaId, cuentaOrigenId: tarjeta?.cuentaPagoId,
+    creadoEn: compra.creadoEn, borrado: false,
+  };
 }

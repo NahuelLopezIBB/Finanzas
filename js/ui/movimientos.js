@@ -3,11 +3,12 @@
 import { h, reemplazar } from './dom.js';
 import { filaMovimiento } from './filaMovimiento.js';
 import { abrirFormularioMovimiento } from './formMovimiento.js';
+import { editarCompraTarjeta } from './tarjetas.js';
 import { ETIQUETA_TIPO_MOVIMIENTO } from './etiquetas.js';
 import * as db from '../db.js';
 import { etiquetaDia, formatearMonto, nombreMes, hoy } from '../formato.js';
 import {
-  filtrarMovimientos, agruparPorDia, mesesConMovimientos, resumenDeMovimientos,
+  filtrarMovimientos, agruparPorDia, mesesConMovimientos, resumenDeMovimientos, compraComoMovimiento,
 } from '../modelo.js';
 
 const POR_PAGINA = 100;
@@ -16,10 +17,15 @@ const POR_PAGINA = 100;
 const filtros = { texto: '', cuentaId: '', categoriaId: '', tipo: '', mes: '' };
 
 export async function renderMovimientos() {
-  const [cuentas, categorias, movimientos] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'),
+  const [cuentas, categorias, movimientosReales, tarjetas, compras] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('tarjetas'), db.listar('comprasTarjeta'),
   ]);
-  const ctx = { cuentas, categorias, movimientos };
+  // Las compras con tarjeta se listan junto con los movimientos (tocar una abre su edición).
+  const movimientos = [
+    ...movimientosReales,
+    ...compras.map((c) => compraComoMovimiento(c, tarjetas.find((t) => t.id === c.tarjetaId))),
+  ];
+  const ctx = { cuentas, categorias, movimientos, tarjetas };
   let limite = POR_PAGINA;
 
   const lista = h('div', {});
@@ -72,6 +78,13 @@ export async function renderMovimientos() {
       if (r[moneda].gastos) partes.push(`Gastos ${formatearMonto(r[moneda].gastos, moneda)}`);
       if (r[moneda].ingresos) partes.push(`Ingresos ${formatearMonto(r[moneda].ingresos, moneda)}`);
     }
+    const conTarjeta = { ARS: 0, USD: 0 };
+    for (const m of filtrados) {
+      if (m.tipo !== 'compraTarjeta') continue;
+      const moneda = cuentas.find((c) => c.id === tarjetas.find((t) => t.id === m.tarjetaId)?.cuentaPagoId)?.moneda ?? 'ARS';
+      conTarjeta[moneda] += m.monto;
+    }
+    for (const moneda of ['ARS', 'USD']) if (conTarjeta[moneda]) partes.push(`Con tarjeta ${formatearMonto(conTarjeta[moneda], moneda)}`);
     resumen.textContent = hayFiltro ? partes.join(' · ') : '';
 
     if (filtrados.length === 0) {
@@ -84,7 +97,7 @@ export async function renderMovimientos() {
       ...agruparPorDia(visibles).map((grupo) => h('section', { class: 'tarjeta' },
         h('h2', {}, etiquetaDia(grupo.fecha, hoyISO)),
         h('div', { class: 'lista' }, grupo.movimientos.map((m) => filaMovimiento(m, ctx, {
-          alTocar: () => abrirFormularioMovimiento(m.tipo, { movimiento: m }),
+          alTocar: () => (m.tipo === 'compraTarjeta' ? editarCompraTarjeta(m.id) : abrirFormularioMovimiento(m.tipo, { movimiento: m })),
         }))))),
       filtrados.length > limite && h('button', {
         class: 'btn secundario bloque', type: 'button',

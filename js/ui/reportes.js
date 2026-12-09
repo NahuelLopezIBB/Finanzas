@@ -4,7 +4,7 @@ import { h } from './dom.js';
 import { segmentado } from './componentes.js';
 import * as db from '../db.js';
 import { formatearMonto, hoy, mesDe, nombreMes, sumarMeses } from '../formato.js';
-import { reporteMensual, serieMensual } from '../modelo.js';
+import { reporteMensual, serieMensual, movimientosParaAnalisis } from '../modelo.js';
 
 // Se recuerdan mientras la app está abierta.
 const estado = { mes: null, moneda: 'ARS' };
@@ -21,9 +21,11 @@ function textoVariacion(v, { subeEsMalo = true } = {}) {
 }
 
 export async function renderReportes() {
-  const [cuentas, categorias, movimientos] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'),
+  const [cuentas, categorias, movimientosReales, tarjetas, compras] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('tarjetas'), db.listar('comprasTarjeta'),
   ]);
+  // El gasto de tarjeta cuenta cuando se compra (cada cuota en su mes), no cuando se paga el resumen.
+  const movimientos = movimientosParaAnalisis(movimientosReales, compras, tarjetas);
   const mesActual = mesDe(hoy());
   estado.mes ??= mesActual;
   const cuerpo = h('div', { estilo: { 'margin-top': '12px' } });

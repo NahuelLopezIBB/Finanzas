@@ -262,7 +262,7 @@ function formularioCategoria(ctx, categoria, tipoNuevo) {
       campo('Nombre', nombre),
       campo('Emoji', emoji.el),
       campo('Color', color.el),
-      tipoCat === 'gasto' && campo('Presupuesto mensual (pesos)', presupuesto.el, 'Opcional. Se compara con lo que gastes en el mes desde cuentas en pesos.'),
+      tipoCat === 'gasto' && campo('Presupuesto mensual (pesos)', presupuesto.el, 'Opcional. Se compara con lo que gastes en el mes en pesos. Las compras con tarjeta cuentan en el mes de la compra (cada cuota, en su mes).'),
       h('div', { class: 'acciones columna' },
         h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
         !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: archivar }, categoria.archivada ? 'Desarchivar' : 'Archivar'),
