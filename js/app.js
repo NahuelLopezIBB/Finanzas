@@ -13,6 +13,7 @@ import { renderTarjetas } from './ui/tarjetas.js';
 import { renderPatrimonio } from './ui/patrimonio.js';
 import { abrirFormularioMovimiento } from './ui/formMovimiento.js';
 import { mostrarAviso } from './ui/hoja.js';
+import { esperarDesbloqueoInicial, vigilarReBloqueo } from './ui/bloqueo.js';
 
 const PESTAÑAS = {
   inicio: { titulo: 'Inicio', render: renderInicio },
@@ -115,6 +116,8 @@ async function registrarServiceWorker() {
 }
 
 async function arrancar() {
+  await esperarDesbloqueoInicial(); // con PIN activado, no se muestra nada hasta desbloquear
+  vigilarReBloqueo();
   try {
     await inicializarSiHaceFalta(); // crea las categorías por defecto la primera vez
     await generarInteresesAutomaticos().catch((error) => console.error('Intereses automáticos', error));

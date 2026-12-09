@@ -9,6 +9,7 @@ import { ETIQUETA_MONEDA, ETIQUETA_TIPO_CUENTA, EMOJI_TIPO_CUENTA } from './etiq
 import { refrescarVista } from './navegacion.js';
 import { seccionRespaldo } from './respaldoUI.js';
 import { seccionRecurrentes } from './recurrentesUI.js';
+import { seccionSeguridad } from './bloqueo.js';
 import * as db from '../db.js';
 import { PALETA_COLORES } from '../defaults.js';
 import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput } from '../formato.js';
@@ -33,6 +34,7 @@ export async function renderAjustes() {
     seccionCategorias(ctx),
     seccionRecurrentes(ctx),
     seccionTipoCambio(tipoCambio, tipoCambioFecha),
+    seccionSeguridad(),
     seccionRespaldo(ultimoRespaldo));
 }
 

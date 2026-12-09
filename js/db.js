@@ -238,3 +238,19 @@ export async function reemplazarTodo(datos) {
     await pedir(config.put({ clave: 'inicializado', valor: true }));
   });
 }
+
+/**
+ * Borra TODA la base del teléfono (para "Olvidé mi PIN"). Hay que recargar la app después: al abrirla de
+ * nuevo se crea una base vacía con las categorías por defecto.
+ */
+export async function borrarBaseCompleta() {
+  const abierta = await abrirDB().catch(() => null);
+  abierta?.close();
+  conexion = null;
+  await new Promise((resolve, reject) => {
+    const pedido = indexedDB.deleteDatabase(NOMBRE_DB);
+    pedido.onsuccess = () => resolve();
+    pedido.onerror = () => reject(pedido.error);
+    pedido.onblocked = () => resolve();
+  });
+}

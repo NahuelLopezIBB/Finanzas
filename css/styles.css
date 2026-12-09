@@ -542,3 +542,22 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .campo-ipc > span:first-child { flex: 1 0 100%; text-transform: capitalize; color: var(--texto-suave); }
 .campo-ipc input { flex: 1; min-width: 0; min-height: 40px; }
 .chips { margin-bottom: 12px; }
+
+/* ---------- Bloqueo con PIN ---------- */
+dialog.bloqueo { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--barra); color: var(--barra-texto); }
+dialog.bloqueo::backdrop { background: var(--barra); }
+.bloqueo-contenido { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: calc(24px + var(--safe-arriba)) 24px calc(24px + var(--safe-abajo)); }
+.bloqueo-icono { font-size: 2.2rem; }
+.bloqueo-contenido h1 { font-size: 1.4rem; }
+.bloqueo-mensaje { margin: 0; min-height: 1.5em; text-align: center; color: #b8c6e6; }
+.bloqueo-puntos { display: flex; gap: 14px; margin: 4px 0 12px; }
+.bloqueo-puntos span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #7fb0ff; }
+.bloqueo-puntos span.lleno { background: #7fb0ff; }
+.bloqueo-puntos.error { animation: sacudir 0.35s; }
+@keyframes sacudir { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+.teclado { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px; }
+.teclado .tecla { width: 76px; height: 76px; border-radius: 50%; border: 0; background: #16315f; color: #fff; font: inherit; font-size: 1.6rem; cursor: pointer; }
+.teclado .tecla:active { background: #1f5eff; }
+.teclado .tecla:disabled { opacity: 0.4; }
+.teclado .tecla.secundaria { background: transparent; }
+.bloqueo-olvide { margin-top: 16px; background: none; border: 0; color: #7fb0ff; font: inherit; text-decoration: underline; padding: 12px; cursor: pointer; }
