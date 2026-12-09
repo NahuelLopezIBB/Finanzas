@@ -42,3 +42,11 @@ export function s(etiqueta, props = {}, ...hijos) {
   }
   return el;
 }
+
+/**
+ * Como element.replaceChildren(...) pero ignora null/undefined/false (replaceChildren los escribiría como
+ * el texto "null" o "false") y aplana arrays. Usar siempre que un hijo pueda ser `cond && h(...)`.
+ */
+export function reemplazar(el, ...hijos) {
+  el.replaceChildren(...hijos.flat(Infinity).filter((x) => x != null && x !== false));
+}

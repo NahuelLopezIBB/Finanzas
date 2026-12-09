@@ -1,7 +1,7 @@
 // Pestaña Ahorro: cuentas de ahorro, total convertido con el tipo de cambio de referencia,
 // evolución (gráfico) e intereses ganados por mes.
 
-import { h } from './dom.js';
+import { h, reemplazar } from './dom.js';
 import { fila, segmentado } from './componentes.js';
 import { graficoEvolucion } from './grafico.js';
 import { textoRendimiento, abrirActualizarSaldo } from './formSaldo.js';
@@ -80,7 +80,7 @@ function tarjetaEvolucion(ahorro, movimientos, totales, tipoCambio) {
     if (serie === null) {
       contenedor.replaceChildren(h('p', { class: 'ayuda' }, 'Para ver la evolución de cuentas en pesos y en dólares juntas, cargá el tipo de cambio de referencia en Ajustes.'));
     } else {
-      contenedor.replaceChildren(
+      reemplazar(contenedor,
         graficoEvolucion(serie, monedaGrafico),
         mezcla && h('p', { class: 'ayuda' }, `Todo expresado en ${monedaGrafico === 'USD' ? 'dólares' : 'pesos'} con el tipo de cambio de referencia actual.`));
     }

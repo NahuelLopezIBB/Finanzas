@@ -1,6 +1,6 @@
 // Pestaña Movimientos: lista cronológica agrupada por día, con filtros y búsqueda en la nota.
 
-import { h } from './dom.js';
+import { h, reemplazar } from './dom.js';
 import { filaMovimiento } from './filaMovimiento.js';
 import { abrirFormularioMovimiento } from './formMovimiento.js';
 import { ETIQUETA_TIPO_MOVIMIENTO } from './etiquetas.js';
@@ -80,7 +80,7 @@ export async function renderMovimientos() {
     }
     const visibles = filtrados.slice(0, limite);
     const hoyISO = hoy();
-    lista.replaceChildren(
+    reemplazar(lista,
       ...agruparPorDia(visibles).map((grupo) => h('section', { class: 'tarjeta' },
         h('h2', {}, etiquetaDia(grupo.fecha, hoyISO)),
         h('div', { class: 'lista' }, grupo.movimientos.map((m) => filaMovimiento(m, ctx, {
