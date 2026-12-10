@@ -8,7 +8,7 @@ import { ETIQUETA_TIPO_MOVIMIENTO } from './etiquetas.js';
 import * as db from '../db.js';
 import { etiquetaDia, formatearMonto, nombreMes, hoy } from '../formato.js';
 import {
-  filtrarMovimientos, agruparPorDia, mesesConMovimientos, resumenDeMovimientos, compraComoMovimiento,
+  filtrarMovimientos, agruparPorDia, mesesConMovimientos, resumenDeMovimientos, compraComoMovimiento, usoReciente, ordenarPorUso,
 } from '../modelo.js';
 
 const POR_PAGINA = 100;
@@ -47,7 +47,7 @@ export async function renderMovimientos() {
   });
   const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
   const selects = [
-    selector('cuentaId', 'Todas las cuentas', cuentas.filter((c) => !c.borrado).sort(porNombre).map((c) => [c.id, `${c.emoji} ${c.nombre}`])),
+    selector('cuentaId', 'Todas las cuentas', ordenarPorUso(cuentas.filter((c) => !c.borrado), usoReciente(movimientosReales, compras)).map((c) => [c.id, `${c.emoji} ${c.nombre}`])),
     selector('categoriaId', 'Todas las categorías', categorias.filter((c) => !c.borrado).sort(porNombre).map((c) => [c.id, `${c.emoji} ${c.nombre}`])),
     selector('tipo', 'Todos los tipos', Object.entries(ETIQUETA_TIPO_MOVIMIENTO)),
     selector('mes', 'Todos los meses', mesesConMovimientos(movimientos).map((m) => [m, nombreMes(m)])),

@@ -1029,3 +1029,51 @@ export function compraComoMovimiento(compra, tarjeta) {
     creadoEn: compra.creadoEn, borrado: false,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Orden de cuentas y tarjetas por uso
+// ---------------------------------------------------------------------------
+
+/** Cantidad de interacciones recientes que se consideran para ordenar los menús. */
+export const INTERACCIONES_PARA_ORDENAR = 50;
+
+/**
+ * Uso reciente de cada cuenta y tarjeta, a partir de las últimas `limite` interacciones (las más nuevas por
+ * fecha y, a igual fecha, por creación). Una interacción es un movimiento cargado a mano o una compra con
+ * tarjeta; las transferencias y los cambios cuentan para las dos cuentas. No cuentan los intereses
+ * automáticos ni los gastos generados al pagar un resumen.
+ * Devuelve Map(clave → { cantidad, ultimo }): la clave es el id de la cuenta o 'tarjeta:<id>'; `ultimo` es la
+ * posición de su interacción más reciente (0 = la última de todas).
+ */
+export function usoReciente(movimientos, compras = [], limite = INTERACCIONES_PARA_ORDENAR) {
+  const eventos = [];
+  for (const m of movimientos) {
+    if (m.borrado || m.automatico || m.tipo === 'compraTarjeta' || esPagoDeResumen(m)) continue;
+    let claves;
+    if (m.tipo === 'gasto') claves = [m.cuentaOrigenId];
+    else if (m.tipo === 'ingreso' || m.tipo === 'interes' || m.tipo === 'ajuste') claves = [m.cuentaDestinoId];
+    else if (m.tipo === 'transferencia' || m.tipo === 'cambio') claves = [m.cuentaOrigenId, m.cuentaDestinoId];
+    else continue;
+    eventos.push({ fecha: m.fecha, creadoEn: m.creadoEn ?? '', claves: claves.filter(Boolean) });
+  }
+  for (const c of compras) {
+    if (!c.borrado) eventos.push({ fecha: c.fecha, creadoEn: c.creadoEn ?? '', claves: [`tarjeta:${c.tarjetaId}`] });
+  }
+  eventos.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creadoEn.localeCompare(a.creadoEn));
+  const uso = new Map();
+  eventos.slice(0, limite).forEach((e, i) => {
+    for (const clave of e.claves) {
+      const u = uso.get(clave) ?? { cantidad: 0, ultimo: i };
+      u.cantidad += 1;
+      uso.set(clave, u);
+    }
+  });
+  return uso;
+}
+
+/** Copia de la lista ordenada por uso: más interacciones primero; a igualdad, la usada más recientemente; después, por nombre. */
+export function ordenarPorUso(lista, uso, clave = (x) => x.id) {
+  const cantidad = (x) => uso.get(clave(x))?.cantidad ?? 0;
+  const ultimo = (x) => uso.get(clave(x))?.ultimo ?? Infinity;
+  return [...lista].sort((a, b) => cantidad(b) - cantidad(a) || ultimo(a) - ultimo(b) || a.nombre.localeCompare(b.nombre, 'es'));
+}

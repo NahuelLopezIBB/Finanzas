@@ -8,7 +8,7 @@ import { refrescarVista } from './navegacion.js';
 import * as db from '../db.js';
 import { pagarResumen, deshacerPago } from '../tarjetas.js';
 import { formatearMonto, formatearFecha, hoy, nombreMes, diasEntre } from '../formato.js';
-import { cuentasActivas, estadoDeTarjeta, validarTarjeta, validarCompra, validarFechasDeResumen, cuotasDeCompra } from '../modelo.js';
+import { cuentasActivas, estadoDeTarjeta, validarTarjeta, validarCompra, validarFechasDeResumen, cuotasDeCompra, usoReciente, ordenarPorUso } from '../modelo.js';
 
 const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
 
@@ -116,7 +116,7 @@ function detalle(ctx, tarjeta) {
 
 function formularioTarjeta(ctx, tarjeta) {
   const nueva = !tarjeta;
-  const cuentas = cuentasActivas(ctx.cuentas).filter((c) => c.tipo !== 'efectivo').sort(porNombre);
+  const cuentas = ordenarPorUso(cuentasActivas(ctx.cuentas).filter((c) => c.tipo !== 'efectivo'), usoReciente(ctx.movimientos, ctx.compras));
   if (cuentas.length === 0) { mostrarAviso('Primero creá la cuenta bancaria desde la que pagás la tarjeta'); return; }
   abrirHoja(nueva ? 'Nueva tarjeta' : 'Editar tarjeta', (cerrar) => {
     const nombre = h('input', { type: 'text', maxlength: 40, autocomplete: 'off', placeholder: 'Ej: Visa Galicia', value: tarjeta?.nombre ?? '', 'aria-label': 'Nombre' });
@@ -264,7 +264,7 @@ function formularioCompra(ctx, tarjeta, compra) {
 
 function formularioPago(ctx, tarjeta, resumen) {
   const moneda = monedaDe(ctx, tarjeta);
-  const cuentas = cuentasActivas(ctx.cuentas).filter((c) => c.moneda === moneda).sort(porNombre);
+  const cuentas = ordenarPorUso(cuentasActivas(ctx.cuentas).filter((c) => c.moneda === moneda), usoReciente(ctx.movimientos, ctx.compras));
   const gastos = ctx.categorias.filter((c) => c.tipo === 'gasto' && !c.archivada);
   const porDefecto = gastos.find((c) => /impuestos/i.test(c.nombre)) ?? gastos[0];
   abrirHoja(`Pagar ${tarjeta.nombre}`, (cerrar) => {

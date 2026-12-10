@@ -14,7 +14,7 @@ import * as db from '../db.js';
 import { formatearMonto, formatearTipoCambio, montoAInput, parsearMonto as parsearMontoTC, hoy } from '../formato.js';
 import {
   cuentasActivas, validarMovimiento, ultimaCuentaUsada, ordenarCategoriasPorUso,
-  tipoCambioImplicito, convertir, validarCompra, resumenDeFecha, fechaDeCierre,
+  tipoCambioImplicito, convertir, validarCompra, resumenDeFecha, fechaDeCierre, usoReciente, ordenarPorUso,
 } from '../modelo.js';
 
 const TITULOS = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso' };
@@ -25,10 +25,11 @@ const TITULOS_EDICION = { gasto: 'Editar gasto', ingreso: 'Editar ingreso' };
  * Si todavía no hay cuentas, manda a Ajustes.
  */
 export async function abrirFormularioMovimiento(tipo, { movimiento = null, plantilla = null, alCrear = null } = {}) {
-  const [cuentas, categorias, movimientos, tarjetas, ultimoMedio] = await Promise.all([
-    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('tarjetas'), db.leerConfig('ultimoMedioGasto'),
+  const [cuentas, categorias, movimientos, tarjetas, compras, ultimoMedio] = await Promise.all([
+    db.listar('cuentas'), db.listar('categorias'), db.listar('movimientos'), db.listar('tarjetas'), db.listar('comprasTarjeta'), db.leerConfig('ultimoMedioGasto'),
   ]);
-  const ctx = { cuentas, categorias, movimientos, tarjetas: tarjetas.filter((t) => !t.archivada), ultimoMedio };
+  // Las cuentas y tarjetas se ofrecen ordenadas por las últimas 50 interacciones.
+  const ctx = { cuentas, categorias, movimientos, tarjetas: tarjetas.filter((t) => !t.archivada), ultimoMedio, uso: usoReciente(movimientos, compras) };
   if (cuentasActivas(cuentas).length === 0) {
     mostrarAviso('Primero creá una cuenta en Ajustes');
     location.hash = '#ajustes';
@@ -42,26 +43,21 @@ export async function abrirFormularioMovimiento(tipo, { movimiento = null, plant
 }
 
 /**
- * Selector de cuenta: botones si hay pocas opciones, lista desplegable si hay muchas.
- * `tarjetas` (solo para gastos nuevos) se ofrecen como opciones extra con valor 'tarjeta:<id>'.
+ * Selector de cuenta: botones si hay pocas opciones, lista desplegable si hay muchas. Las opciones van ordenadas
+ * por uso reciente (`uso`, de usoReciente). `tarjetas` (solo para gastos nuevos) se ofrecen mezcladas con las
+ * cuentas, con valor 'tarjeta:<id>'.
  */
-function selectorCuenta(cuentas, valor, alCambiar, tarjetas = []) {
-  const ordenadas = [...cuentas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  const tarjetasOrdenadas = [...tarjetas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  if (ordenadas.length + tarjetasOrdenadas.length <= 4) {
-    const seg = segmentado({
-      opciones: [
-        ...ordenadas.map((c) => ({ valor: c.id, etiqueta: `${c.emoji} ${c.nombre}` })),
-        ...tarjetasOrdenadas.map((t) => ({ valor: `tarjeta:${t.id}`, etiqueta: `💳 ${t.nombre}` })),
-      ],
-      valor,
-      alCambiar,
-    });
+function selectorCuenta(cuentas, valor, alCambiar, tarjetas = [], uso = new Map()) {
+  const opciones = ordenarPorUso([
+    ...cuentas.map((c) => ({ id: c.id, nombre: c.nombre, boton: `${c.emoji} ${c.nombre}`, texto: `${c.emoji} ${c.nombre} (${c.moneda})` })),
+    ...tarjetas.map((t) => ({ id: `tarjeta:${t.id}`, nombre: t.nombre, boton: `💳 ${t.nombre}`, texto: `💳 ${t.nombre}` })),
+  ], uso);
+  if (opciones.length <= 4) {
+    const seg = segmentado({ opciones: opciones.map((o) => ({ valor: o.id, etiqueta: o.boton })), valor, alCambiar });
     return { el: seg.el, valor: seg.valor };
   }
   const select = h('select', { 'aria-label': 'Cuenta o tarjeta', onchange: () => alCambiar(select.value) },
-    ordenadas.map((c) => h('option', { value: c.id }, `${c.emoji} ${c.nombre} (${c.moneda})`)),
-    tarjetasOrdenadas.map((t) => h('option', { value: `tarjeta:${t.id}` }, `💳 ${t.nombre}`)));
+    opciones.map((o) => h('option', { value: o.id }, o.texto)));
   select.value = valor;
   return { el: select, valor: () => select.value };
 }
@@ -100,7 +96,7 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
   };
 
   abrirHoja(editando ? TITULOS_EDICION[tipo] : TITULOS[tipo], (cerrar) => {
-    const cuenta = selectorCuenta(cuentasOfrecidas, cuentaInicial, (id) => { monto.ponerMoneda(monedaDe(id)); mostrarCuotas(); }, tarjetasOfrecidas);
+    const cuenta = selectorCuenta(cuentasOfrecidas, cuentaInicial, (id) => { monto.ponerMoneda(monedaDe(id)); mostrarCuotas(); }, tarjetasOfrecidas, ctx.uso);
     const monto = campoMonto({ centavos: base?.monto ?? null, moneda: monedaDe(cuentaInicial), autofocus: !editando });
     const cuotas = h('input', { type: 'text', inputmode: 'numeric', maxlength: 2, autocomplete: 'off', value: '1', 'aria-label': 'Cantidad de cuotas' });
     const chipsCuotas = h('div', { class: 'chips' }, [1, 3, 6, 12].map((n) => h('button', {
@@ -182,14 +178,14 @@ function formularioGastoIngreso(tipo, ctx, movimiento, { plantilla = null, alCre
 
 
 /** Lista desplegable de cuentas que se puede reemplazar (para filtrar por moneda). */
-function selectorCuentas(etiquetaAria) {
+function selectorCuentas(etiquetaAria, uso = new Map()) {
   const select = h('select', { 'aria-label': etiquetaAria });
   return {
     el: select,
     valor: () => select.value,
     /** Reemplaza las opciones; conserva `preferida` si sigue disponible. */
     poner(cuentas, preferida) {
-      const ordenadas = [...cuentas].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+      const ordenadas = ordenarPorUso(cuentas, uso);
       select.replaceChildren(...ordenadas.map((c) => h('option', { value: c.id }, `${c.emoji} ${c.nombre} (${c.moneda})`)));
       if (ordenadas.some((c) => c.id === preferida)) select.value = preferida;
     },
@@ -208,8 +204,8 @@ function formularioTransferencia(ctx, movimiento) {
   const monedaDe = (id) => ctx.cuentas.find((c) => c.id === id)?.moneda ?? 'ARS';
 
   abrirHoja(editando ? 'Editar transferencia' : 'Transferir entre mis cuentas', (cerrar) => {
-    const origen = selectorCuentas('Cuenta de origen');
-    const destino = selectorCuentas('Cuenta de destino');
+    const origen = selectorCuentas('Cuenta de origen', ctx.uso);
+    const destino = selectorCuentas('Cuenta de destino', ctx.uso);
     const monto = campoMonto({ centavos: movimiento?.monto ?? null, autofocus: !editando });
     monto.input.classList.add('grande');
     const { nota, fecha } = campoComunes(movimiento);
@@ -291,8 +287,8 @@ function formularioCambio(ctx, movimiento) {
   }
 
   abrirHoja(editando ? 'Editar cambio' : 'Cambio de dólares y pesos', (cerrar) => {
-    const origen = selectorCuentas('Cuenta de origen');
-    const destino = selectorCuentas('Cuenta de destino');
+    const origen = selectorCuentas('Cuenta de origen', ctx.uso);
+    const destino = selectorCuentas('Cuenta de destino', ctx.uso);
     const sale = campoMonto({ centavos: movimiento?.monto ?? null, autofocus: !editando });
     const entra = campoMonto({ centavos: movimiento?.montoDestino ?? null });
     sale.input.classList.add('grande');

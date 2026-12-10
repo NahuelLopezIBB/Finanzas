@@ -31,15 +31,49 @@ export async function renderAjustes() {
     db.leerConfig('ultimoRespaldo'),
   ]);
   const ctx = { cuentas, categorias, movimientos, recurrentes };
+  const abiertas = leerAbiertas();
   return h('div', {},
-    seccionCuentas(ctx),
-    seccionPresupuestos(ctx),
-    seccionCategorias(ctx),
-    seccionRecurrentes(ctx),
-    seccionTipoCambio(tipoCambio, tipoCambioFecha),
-    tarjetaInflacion(null, ipc ?? {}, mesDe(hoy())),
-    seccionSeguridad(),
-    seccionRespaldo(ultimoRespaldo));
+    plegable('cuentas', seccionCuentas(ctx), abiertas),
+    plegable('presupuesto', seccionPresupuestos(ctx), abiertas),
+    plegable('categorias', seccionCategorias(ctx), abiertas),
+    plegable('recurrentes', seccionRecurrentes(ctx), abiertas),
+    plegable('tipoCambio', seccionTipoCambio(tipoCambio, tipoCambioFecha), abiertas),
+    plegable('inflacion', tarjetaInflacion(null, ipc ?? {}, mesDe(hoy())), abiertas),
+    plegable('seguridad', seccionSeguridad(), abiertas),
+    plegable('respaldo', seccionRespaldo(ultimoRespaldo), abiertas));
+}
+
+// ---------------------------------------------------------------------------
+// Secciones plegables (se recuerda cuáles quedaron abiertas)
+// ---------------------------------------------------------------------------
+
+const CLAVE_ABIERTAS = 'finanzas.ajustes.abiertas';
+const ABIERTAS_POR_DEFECTO = ['cuentas'];
+
+function leerAbiertas() {
+  try {
+    const guardado = JSON.parse(localStorage.getItem(CLAVE_ABIERTAS));
+    return Array.isArray(guardado) ? guardado : [...ABIERTAS_POR_DEFECTO];
+  } catch { return [...ABIERTAS_POR_DEFECTO]; }
+}
+
+function guardarAbierta(id, abierta) {
+  try {
+    const lista = leerAbiertas().filter((x) => x !== id);
+    if (abierta) lista.push(id);
+    localStorage.setItem(CLAVE_ABIERTAS, JSON.stringify(lista));
+  } catch { /* sin almacenamiento: no se recuerda */ }
+}
+
+/** Convierte una tarjeta (con un h2 de título) en una sección que se despliega y se oculta. */
+function plegable(id, seccion, abiertas) {
+  const titulo = seccion.querySelector(':scope > h2');
+  const resumen = h('summary', { class: 'plegable-titulo' }, titulo?.textContent ?? id);
+  titulo?.remove();
+  const detalle = h('details', { class: 'tarjeta plegable', open: abiertas.includes(id) },
+    resumen, h('div', { class: 'plegable-cuerpo' }, [...seccion.childNodes]));
+  detalle.addEventListener('toggle', () => guardarAbierta(id, detalle.open));
+  return detalle;
 }
 
 // ---------------------------------------------------------------------------

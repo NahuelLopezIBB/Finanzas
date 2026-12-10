@@ -9,7 +9,7 @@ import { refrescarVista } from './navegacion.js';
 import * as db from '../db.js';
 import { cargarRecurrente, deshacerCarga, omitirRecurrente } from '../recurrentes.js';
 import { formatearMonto, hoy, formatearFecha } from '../formato.js';
-import { cuentasActivas, recurrentesPendientes, validarRecurrente, movimientoDeRecurrente } from '../modelo.js';
+import { cuentasActivas, recurrentesPendientes, validarRecurrente, movimientoDeRecurrente, usoReciente, ordenarPorUso } from '../modelo.js';
 
 const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
 
@@ -47,7 +47,7 @@ export function seccionRecurrentes(ctx) {
 
 function formularioRecurrente(ctx, recurrente) {
   const nuevo = !recurrente;
-  const cuentas = cuentasActivas(ctx.cuentas).sort(porNombre);
+  const cuentas = ordenarPorUso(cuentasActivas(ctx.cuentas), usoReciente(ctx.movimientos));
   if (nuevo && cuentas.length === 0) { mostrarAviso('Primero creá una cuenta'); return; }
   abrirHoja(nuevo ? 'Nuevo recurrente' : 'Editar recurrente', (cerrar) => {
     let tipo = recurrente?.tipo ?? 'gasto';

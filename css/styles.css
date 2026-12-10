@@ -561,3 +561,11 @@ dialog.bloqueo::backdrop { background: var(--barra); }
 .teclado .tecla:disabled { opacity: 0.4; }
 .teclado .tecla.secundaria { background: transparent; }
 .bloqueo-olvide { margin-top: 16px; background: none; border: 0; color: #7fb0ff; font: inherit; text-decoration: underline; padding: 12px; cursor: pointer; }
+
+/* ---------- Secciones plegables de Ajustes ---------- */
+.plegable { padding: 0; }
+.plegable-titulo { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 0 16px; font-weight: 600; font-size: 1rem; color: var(--texto); cursor: pointer; }
+.plegable-titulo::-webkit-details-marker { display: none; }
+.plegable-titulo::after { content: ''; width: 10px; height: 10px; border-right: 2px solid var(--texto-suave); border-bottom: 2px solid var(--texto-suave); transform: rotate(45deg); transition: transform 0.15s; margin-right: 4px; }
+.plegable[open] > .plegable-titulo::after { transform: rotate(-135deg); }
+.plegable-cuerpo { padding: 0 16px 16px; }
