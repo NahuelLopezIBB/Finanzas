@@ -10,20 +10,22 @@ import { refrescarVista } from './navegacion.js';
 import { seccionRespaldo } from './respaldoUI.js';
 import { seccionRecurrentes } from './recurrentesUI.js';
 import { seccionSeguridad } from './bloqueo.js';
+import { tarjetaInflacion } from './patrimonio.js';
 import * as db from '../db.js';
 import { PALETA_COLORES } from '../defaults.js';
-import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput } from '../formato.js';
+import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput, mesDe } from '../formato.js';
 import {
   TIPOS_CUENTA, saldoCuenta, validarCuenta, validarCategoria, movimientosDeCuenta,
   movimientosDeCategoria, categoriasParaReasignar,
 } from '../modelo.js';
 
 export async function renderAjustes() {
-  const [cuentas, categorias, movimientos, recurrentes, tipoCambio, tipoCambioFecha, ultimoRespaldo] = await Promise.all([
+  const [cuentas, categorias, movimientos, recurrentes, ipc, tipoCambio, tipoCambioFecha, ultimoRespaldo] = await Promise.all([
     db.listar('cuentas'),
     db.listar('categorias'),
     db.listar('movimientos'),
     db.listar('recurrentes'),
+    db.leerConfig('ipc', {}),
     db.leerConfig('tipoCambioReferencia'),
     db.leerConfig('tipoCambioFecha'),
     db.leerConfig('ultimoRespaldo'),
@@ -31,9 +33,11 @@ export async function renderAjustes() {
   const ctx = { cuentas, categorias, movimientos, recurrentes };
   return h('div', {},
     seccionCuentas(ctx),
+    seccionPresupuestos(ctx),
     seccionCategorias(ctx),
     seccionRecurrentes(ctx),
     seccionTipoCambio(tipoCambio, tipoCambioFecha),
+    tarjetaInflacion(null, ipc ?? {}, mesDe(hoy())),
     seccionSeguridad(),
     seccionRespaldo(ultimoRespaldo));
 }
@@ -177,6 +181,46 @@ function formularioCuenta(ctx, cuenta) {
         !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: alternarArchivo },
           cuenta.archivada ? 'Desarchivar' : 'Archivar')),
     );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Presupuesto mensual
+// ---------------------------------------------------------------------------
+
+function seccionPresupuestos(ctx) {
+  const gastos = ctx.categorias.filter((c) => c.tipo === 'gasto' && !c.archivada).sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+  const conPresupuesto = gastos.filter((c) => c.presupuesto > 0).length;
+  return h('section', { class: 'tarjeta' },
+    h('h2', {}, 'Presupuesto mensual'),
+    h('p', { class: 'ayuda' }, 'Poné un tope por mes para las categorías que quieras controlar. Después, en Inicio, ves una barra por categoría con cuánto llevás gastado y cuánto te queda. Tocá una categoría para fijar su tope.'),
+    h('div', { class: 'lista' }, gastos.map((c) => fila({
+      emoji: c.emoji, color: c.color, titulo: c.nombre,
+      detalle: c.presupuesto > 0 ? 'Presupuesto por mes' : 'Sin presupuesto',
+      derecha: c.presupuesto > 0 ? h('span', { class: 'monto' }, formatearMonto(c.presupuesto, 'ARS')) : null,
+      alTocar: () => formularioPresupuesto(c),
+    }))),
+    conPresupuesto > 0 && h('p', { class: 'ayuda' }, `${conPresupuesto} ${conPresupuesto === 1 ? 'categoría con presupuesto' : 'categorías con presupuesto'}. Cuentan los gastos en pesos (las compras con tarjeta, en el mes de la compra).`));
+}
+
+function formularioPresupuesto(categoria) {
+  abrirHoja(`Presupuesto: ${categoria.nombre}`, (cerrar) => {
+    const monto = campoMonto({ centavos: categoria.presupuesto ?? null, moneda: 'ARS', autofocus: true });
+    monto.input.classList.add('grande');
+    const errores = cajaErrores();
+    async function guardar(valor) {
+      if (valor !== null && (!Number.isSafeInteger(valor) || valor <= 0)) return errores.mostrar(['Ingresá un monto mayor a cero.']);
+      await db.actualizar('categorias', categoria.id, { presupuesto: valor });
+      cerrar();
+      mostrarAviso(valor === null ? 'Presupuesto quitado' : 'Presupuesto guardado');
+      refrescarVista();
+    }
+    return h('form', { onsubmit: (e) => { e.preventDefault(); guardar(monto.vacio() ? null : monto.valor()); } },
+      errores.el,
+      campo('Tope por mes (pesos)', monto.el, 'Cuánto querés gastar como máximo en esta categoría cada mes.'),
+      h('div', { class: 'acciones columna' },
+        h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
+        categoria.presupuesto > 0 && h('button', { class: 'btn secundario', type: 'button', onclick: () => guardar(null) }, 'Quitar presupuesto')));
   });
 }
 

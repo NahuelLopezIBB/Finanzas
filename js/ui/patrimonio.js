@@ -96,7 +96,8 @@ function graficoDosLineas(puntos) {
   s('text', { class: 'g-texto', x: ANCHO - M.der, y: ALTO - 4, 'text-anchor': 'end' }, nombreMes(ultimo.mes)));
 }
 
-function tarjetaInflacion(serie, ipc, mesActual) {
+/** Tarjeta para cargar la inflación mensual a mano. `serie` (opcional) fija desde qué mes se muestra; sin ella, los últimos 12 meses. */
+export function tarjetaInflacion(serie, ipc, mesActual) {
   const primero = serie?.[0]?.mes ?? sumarMeses(mesActual, -(MESES - 1));
   const meses = [];
   for (let m = sumarMeses(primero, 1); m <= mesActual; m = sumarMeses(m, 1)) meses.push(m);

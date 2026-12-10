@@ -92,7 +92,12 @@ function ultimosMovimientos(ctx) {
 function tarjetaPresupuestos(ctx) {
   const mes = mesDe(hoy());
   const estados = estadoPresupuestos(ctx.categorias, movimientosParaAnalisis(ctx.movimientos, ctx.compras, ctx.tarjetas), ctx.cuentas, mes);
-  if (estados.length === 0) return null;
+  if (estados.length === 0) {
+    const hayGastos = ctx.categorias.some((c) => c.tipo === 'gasto' && !c.archivada);
+    return hayGastos && !ctx.categorias.some((c) => c.presupuesto > 0)
+      ? h('a', { class: 'btn secundario bloque', href: '#ajustes' }, '🎯 Fijar un presupuesto mensual')
+      : null;
+  }
   return h('section', { class: 'tarjeta' },
     h('h2', {}, `Presupuesto de ${nombreMes(mes)}`),
     estados.map((e) => h('div', { class: `presupuesto ${e.estado}` },
