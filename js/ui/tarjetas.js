@@ -1,7 +1,7 @@
 // Pantalla Tarjetas (#tarjetas): tarjetas de crédito, compras en cuotas, resúmenes y pago del resumen.
 
 import { h } from './dom.js';
-import { abrirHoja, cerrarHoja, confirmar, mostrarAviso } from './hoja.js';
+import { abrirHoja, confirmar, mostrarAviso } from './hoja.js';
 import { campo, campoMonto, cajaErrores, fila } from './componentes.js';
 import { grillaCategorias } from './formComun.js';
 import { refrescarVista } from './navegacion.js';
@@ -88,6 +88,8 @@ function detalle(ctx, tarjeta) {
   const { resumenes } = estadoDeTarjeta(tarjeta, ctx.compras, ctx.movimientos);
   const impagos = resumenes.filter((r) => !r.pagado);
   const pagados = resumenes.filter((r) => r.pagado).slice(-2);
+  // Desde acá los formularios se abren sin cerrar antes esta hoja: abrirHoja reemplaza el contenido. Cerrar y
+  // reabrir en el mismo toque hace que el cierre (que es asíncrono) cierre también la hoja nueva.
   abrirHoja(`Detalle de ${tarjeta.nombre}`, () => {
     const bloque = (r) => h('section', { class: 'tarjeta' },
       h('h2', {}, `${nombreMes(r.mes)}${r.pagado ? ' · pagado ✓' : ''}`),
@@ -99,11 +101,11 @@ function detalle(ctx, tarjeta) {
           titulo: compra.nota || categoria?.nombre || 'Compra',
           detalle: `${formatearFecha(compra.fecha)}${cuota.de > 1 ? ` · cuota ${cuota.numero}/${cuota.de}` : ''}`,
           derecha: h('span', { class: 'monto' }, formatearMonto(cuota.monto, moneda)),
-          alTocar: () => { cerrarHoja(); formularioCompra(ctx, tarjeta, compra); },
+          alTocar: () => formularioCompra(ctx, tarjeta, compra),
         });
       })),
       h('p', { class: 'total' }, formatearMonto(r.total, moneda)),
-      h('button', { class: 'btn chico secundario', type: 'button', onclick: () => { cerrarHoja(); formularioFechas(ctx, tarjeta, r); } }, 'Cambiar fechas'));
+      h('button', { class: 'btn chico secundario', type: 'button', onclick: () => formularioFechas(ctx, tarjeta, r) }, 'Cambiar fechas'));
     return h('div', {},
       resumenes.length === 0 && h('p', { class: 'vacio' }, 'Todavía no hay compras.'),
       [...pagados, ...impagos].map(bloque));
