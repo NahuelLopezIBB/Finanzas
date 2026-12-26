@@ -36,7 +36,7 @@ export async function abrirFormularioMovimiento(tipo, { movimiento = null, plant
     return;
   }
   if (tipo === 'gasto' || tipo === 'ingreso') return formularioGastoIngreso(tipo, ctx, movimiento, { plantilla, alCrear });
-  if (tipo === 'transferencia') return formularioTransferencia(ctx, movimiento);
+  if (tipo === 'transferencia') return formularioTransferencia(ctx, movimiento, plantilla);
   if (tipo === 'cambio') return formularioCambio(ctx, movimiento);
   if (tipo === 'interes' || tipo === 'ajuste') return formularioInteresAjuste(ctx, movimiento);
   mostrarAviso('Este tipo de movimiento todavía no se puede cargar.');
@@ -198,7 +198,7 @@ function selectorCuentas(etiquetaAria, uso = new Map()) {
 // Transferencia entre cuentas propias (misma moneda)
 // ---------------------------------------------------------------------------
 
-function formularioTransferencia(ctx, movimiento) {
+function formularioTransferencia(ctx, movimiento, plantilla = null) {
   const editando = Boolean(movimiento);
   const disponibles = cuentasConActual(ctx, movimiento, ['cuentaOrigenId', 'cuentaDestinoId']);
   const monedaDe = (id) => ctx.cuentas.find((c) => c.id === id)?.moneda ?? 'ARS';
@@ -226,10 +226,12 @@ function formularioTransferencia(ctx, movimiento) {
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
       .find((c) => disponibles.some((o) => o.id !== c.id && o.moneda === c.moneda));
     origen.poner(disponibles, movimiento?.cuentaOrigenId
+      ?? plantilla?.cuentaOrigenId
       ?? ultimaCuentaUsada('transferencia', ctx.movimientos, ctx.cuentas)
       ?? conPareja?.id);
     origen.el.addEventListener('change', () => actualizarDestinos(null));
     actualizarDestinos(movimiento?.cuentaDestinoId
+      ?? plantilla?.cuentaDestinoId
       ?? ultimaCuentaUsada('transferencia', ctx.movimientos, ctx.cuentas, 'destino'));
 
     async function guardar() {

@@ -1077,3 +1077,148 @@ export function ordenarPorUso(lista, uso, clave = (x) => x.id) {
   const ultimo = (x) => uso.get(clave(x))?.ultimo ?? Infinity;
   return [...lista].sort((a, b) => cantidad(b) - cantidad(a) || ultimo(a) - ultimo(b) || a.nombre.localeCompare(b.nombre, 'es'));
 }
+
+// ---------------------------------------------------------------------------
+// Corto y largo plazo (cuentas de ahorro separadas en dos partes)
+// ---------------------------------------------------------------------------
+// Cada parte es una cuenta completa (saldo, movimientos, tasas y rendimiento propios), vinculada a la otra con:
+//   grupoId:     id de la cuenta original, que al separarse pasa a ser la parte de corto plazo
+//   grupoNombre: nombre sin el plazo ("Balanz"); `nombre` guarda el completo ("Balanz · corto plazo")
+//   plazo:       'corto' | 'largo' (null si la cuenta no está separada)
+// Comparten nombre, moneda, tipo, emoji, color, esAhorro y archivada.
+
+export const PLAZOS = ['corto', 'largo'];
+
+/** Nombre completo de una parte: "Balanz · largo plazo". */
+export function nombreDePlazo(grupoNombre, plazo) {
+  return `${grupoNombre.trim()} · ${plazo} plazo`;
+}
+
+/** Las dos partes [corto, largo] de una cuenta separada, o [] si no está separada. */
+export function partesDeCuenta(cuenta, cuentas) {
+  if (!cuenta?.plazo) return [];
+  const partes = PLAZOS.map((p) => cuentas.find((c) => !c.borrado && c.grupoId === cuenta.grupoId && c.plazo === p));
+  return partes.every(Boolean) ? partes : [];
+}
+
+/** Agrupa una lista de cuentas para mostrarla, sin cambiar el orden: [{ cuenta, partes }] (partes vacío si no está separada). */
+export function agruparPorPlazo(cuentas) {
+  const vistas = new Set();
+  const grupos = [];
+  for (const cuenta of cuentas) {
+    if (vistas.has(cuenta.id)) continue;
+    const partes = partesDeCuenta(cuenta, cuentas);
+    for (const c of partes.length ? partes : [cuenta]) vistas.add(c.id);
+    grupos.push({ cuenta: partes[0] ?? cuenta, partes });
+  }
+  return grupos;
+}
+
+/** Valida cuánto pasa a largo plazo al separar una cuenta que hoy tiene `saldo`. */
+export function validarSeparacion(cuenta, cuentas, { montoLargo, saldo }) {
+  const errores = [];
+  if (!cuenta.esAhorro) errores.push('Solo se pueden separar las cuentas de ahorro.');
+  if (cuenta.plazo) errores.push('Esta cuenta ya está separada.');
+  if (!Number.isSafeInteger(montoLargo) || montoLargo < 0) errores.push('Ingresá un monto válido.');
+  else if (montoLargo > Math.max(saldo, 0)) errores.push('No podés pasar a largo plazo más de lo que tiene la cuenta.');
+  if (nombreDePlazo(cuenta.nombre, 'largo').length > 40) errores.push('El nombre de la cuenta es demasiado largo para separarla: acortalo primero.');
+  const propias = cuentas.filter((c) => c.id === cuenta.id || c.grupoId === cuenta.id).map((c) => c.id);
+  if (PLAZOS.some((p) => cuentas.some((c) => !c.borrado && !propias.includes(c.id) && mismoNombre(c.nombre, nombreDePlazo(cuenta.nombre, p))))) {
+    errores.push('Ya tenés una cuenta con el nombre que llevaría una de las partes.');
+  }
+  return errores;
+}
+
+const transferenciaEntrePlazos = (origen, destino, monto, fecha, nota) => ({
+  store: 'movimientos', accion: 'crear',
+  datos: { tipo: 'transferencia', fecha, cuentaOrigenId: origen, cuentaDestinoId: destino, monto, nota },
+});
+
+/**
+ * Operaciones (para db.guardarLote) que separan una cuenta. La original queda como corto plazo, con todo su
+ * historial, y `montoLargo` pasa a la otra parte con una transferencia. Si la cuenta ya se había separado y
+ * unido antes, se reutiliza la parte de largo plazo archivada. `nuevoId` es el id de la parte nueva.
+ */
+export function operacionesSeparar(cuenta, cuentas, { montoLargo, fecha, nuevoId, libreCorto = false, libreLargo = false }) {
+  const grupo = { grupoId: cuenta.id, grupoNombre: cuenta.nombre };
+  const datosLargo = {
+    ...grupo, plazo: 'largo', nombre: nombreDePlazo(cuenta.nombre, 'largo'), contarComoLibre: libreLargo,
+    moneda: cuenta.moneda, tipo: cuenta.tipo, esAhorro: cuenta.esAhorro, emoji: cuenta.emoji, color: cuenta.color, archivada: false,
+  };
+  const previa = cuentas.find((c) => !c.borrado && c.grupoId === cuenta.id && c.plazo === 'largo');
+  const largoId = previa?.id ?? nuevoId;
+  const operaciones = [
+    { store: 'cuentas', accion: 'actualizar', id: cuenta.id, datos: { ...grupo, plazo: 'corto', nombre: nombreDePlazo(cuenta.nombre, 'corto'), contarComoLibre: libreCorto } },
+    previa
+      ? { store: 'cuentas', accion: 'actualizar', id: previa.id, datos: datosLargo }
+      : { store: 'cuentas', accion: 'crear', datos: { ...datosLargo, id: nuevoId, saldoInicial: 0, fechaSaldoInicial: fecha, tasas: [] } },
+  ];
+  if (montoLargo > 0) operaciones.push(transferenciaEntrePlazos(cuenta.id, largoId, montoLargo, fecha, 'Separación en corto y largo plazo'));
+  return operaciones;
+}
+
+/** Operaciones que vuelven a unir las partes: todo pasa a la cuenta original y la de largo plazo queda archivada con su historial. */
+export function operacionesUnir([corto, largo], { saldoLargo, fecha }) {
+  const operaciones = [
+    { store: 'cuentas', accion: 'actualizar', id: corto.id, datos: { nombre: corto.grupoNombre, plazo: null, grupoId: null, grupoNombre: null } },
+    { store: 'cuentas', accion: 'actualizar', id: largo.id, datos: { archivada: true, tasas: [] } },
+  ];
+  if (saldoLargo !== 0) {
+    const [origen, destino] = saldoLargo > 0 ? [largo.id, corto.id] : [corto.id, largo.id];
+    operaciones.push(transferenciaEntrePlazos(origen, destino, Math.abs(saldoLargo), fecha, 'Unión de corto y largo plazo'));
+  }
+  return operaciones;
+}
+
+// ---------------------------------------------------------------------------
+// Dinero libre del mes
+// ---------------------------------------------------------------------------
+// Libre = saldo de las cuentas que cuentan − compromisos del mes que todavía no se pagaron.
+// Lo ya pagado no se resta: ya salió del saldo. Los compromisos se restan aunque la cuenta desde la que se
+// pagan no cuente como libre. Cada moneda va por separado, sin convertir.
+//
+// A FUTURO: si se agregan créditos (deudas en cuotas), la cuota que vence en el mes y no está pagada tiene
+// que restar también. Alcanza con sumarla en `compromisosDelMes` con tipo 'credito'.
+
+/** ¿El saldo de esta cuenta cuenta como dinero libre? Las comunes siempre; las de ahorro, solo si se eligió. */
+export function cuentaComoLibre(cuenta) {
+  return cuenta.esAhorro ? cuenta.contarComoLibre === true : true;
+}
+
+/**
+ * Pagos que faltan hacer este mes: [{ tipo: 'recurrente' | 'tarjeta', nombre, fecha, monto, moneda }] por fecha.
+ *  - Gastos recurrentes con día del mes que no se cargaron ni omitieron (aunque el día no haya llegado).
+ *  - Resúmenes de tarjeta impagos que vencen este mes o que ya están vencidos.
+ */
+export function compromisosDelMes({ cuentas, movimientos, recurrentes, tarjetas, compras }, hoyISO) {
+  const mes = hoyISO.slice(0, 7);
+  const limite = finDeMes(mes);
+  const monedaDe = (id) => cuentas.find((c) => c.id === id)?.moneda ?? 'ARS';
+  const lista = [];
+  for (const r of recurrentes) {
+    if (r.borrado || r.archivada || r.tipo !== 'gasto' || r.diaDelMes == null || (r.ultimoCargado ?? '') >= mes) continue;
+    lista.push({ tipo: 'recurrente', nombre: r.nombre, fecha: fechaDeRecurrente(r, mes), monto: r.monto, moneda: monedaDe(r.cuentaId) });
+  }
+  for (const t of tarjetas) {
+    if (t.borrado || t.archivada) continue;
+    for (const r of resumenesDeTarjeta(t, compras, movimientos)) {
+      if (r.pagado || r.vencimiento > limite) continue;
+      lista.push({ tipo: 'tarjeta', nombre: t.nombre, fecha: r.vencimiento, monto: r.total, moneda: monedaDe(t.cuentaPagoId) });
+    }
+  }
+  return lista.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/** Dinero libre por moneda: { ARS: { disponible, comprometido, compromisos, libre }, USD: {…} }. Puede dar negativo. */
+export function dineroLibre(ctx, hoyISO) {
+  const saldos = saldosPorCuenta(ctx.cuentas, ctx.movimientos);
+  const todos = compromisosDelMes(ctx, hoyISO);
+  return Object.fromEntries(MONEDAS.map((moneda) => {
+    const disponible = cuentasActivas(ctx.cuentas)
+      .filter((c) => c.moneda === moneda && cuentaComoLibre(c))
+      .reduce((suma, c) => suma + saldos[c.id], 0);
+    const compromisos = todos.filter((x) => x.moneda === moneda);
+    const comprometido = compromisos.reduce((suma, x) => suma + x.monto, 0);
+    return [moneda, { disponible, comprometido, compromisos, libre: disponible - comprometido }];
+  }));
+}

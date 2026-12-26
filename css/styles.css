@@ -569,3 +569,20 @@ dialog.bloqueo::backdrop { background: var(--barra); }
 .plegable-titulo::after { content: ''; width: 10px; height: 10px; border-right: 2px solid var(--texto-suave); border-bottom: 2px solid var(--texto-suave); transform: rotate(45deg); transition: transform 0.15s; margin-right: 4px; }
 .plegable[open] > .plegable-titulo::after { transform: rotate(-135deg); }
 .plegable-cuerpo { padding: 0 16px 16px; }
+
+/* ---------- Corto y largo plazo ---------- */
+.grupo-plazos { padding-bottom: 6px; }
+.grupo-plazos + *, * + .grupo-plazos { border-top: 1px solid var(--borde); padding-top: 6px; }
+.partes { margin-left: 28px; padding-left: 8px; border-left: 3px solid var(--borde); }
+.partes .chip-emoji { display: none; }
+.partes .fila { min-height: 44px; }
+.partes .botones-cuenta { padding-left: 8px; }
+.grupo-plazos > .botones-cuenta { padding: 8px 8px 4px 36px; }
+
+/* ---------- Dinero libre del mes ---------- */
+.dinero-libre { display: block; min-height: 40px; margin: -8px 0 8px; padding: 0; border: 0; background: none; color: var(--texto-suave); font: inherit; font-size: 0.95rem; text-align: left; cursor: pointer; }
+.linea-patrimonio .monto { flex: none; }
+.con-casilla { align-items: center; padding: 0; }
+.con-casilla .interruptor { margin-bottom: 0; }
+.no-cuenta { color: var(--texto-suave); font-weight: 400; }
+.total-libre { margin-top: 8px; font-size: 1.15rem; font-weight: 700; }

@@ -11,12 +11,13 @@ import { seccionRespaldo } from './respaldoUI.js';
 import { seccionRecurrentes } from './recurrentesUI.js';
 import { seccionSeguridad } from './bloqueo.js';
 import { tarjetaInflacion } from './patrimonio.js';
+import { ETIQUETA_PLAZO, abrirSepararPlazos, unirPlazos } from './plazos.js';
 import * as db from '../db.js';
 import { PALETA_COLORES } from '../defaults.js';
 import { formatearMonto, formatearFecha, formatearTipoCambio, hoy, parsearMonto, montoAInput, mesDe } from '../formato.js';
 import {
   TIPOS_CUENTA, saldoCuenta, validarCuenta, validarCategoria, movimientosDeCuenta,
-  movimientosDeCategoria, categoriasParaReasignar,
+  movimientosDeCategoria, categoriasParaReasignar, partesDeCuenta, nombreDePlazo, cuentaComoLibre,
 } from '../modelo.js';
 
 export async function renderAjustes() {
@@ -101,14 +102,18 @@ function seccionCuentas(ctx) {
 
 function formularioCuenta(ctx, cuenta) {
   const nueva = !cuenta;
-  const tieneMovs = !nueva && movimientosDeCuenta(ctx.movimientos, cuenta.id).length > 0;
-  abrirHoja(nueva ? 'Nueva cuenta' : 'Editar cuenta', (cerrar) => {
+  // Si está separada en corto y largo plazo, lo que comparten las dos partes se cambia en ambas.
+  const partes = nueva ? [] : partesDeCuenta(cuenta, ctx.cuentas);
+  const separada = partes.length > 0;
+  const nombreActual = separada ? cuenta.grupoNombre : cuenta?.nombre ?? '';
+  const tieneMovs = !nueva && (separada ? partes : [cuenta]).some((c) => movimientosDeCuenta(ctx.movimientos, c.id).length > 0);
+  abrirHoja(nueva ? 'Nueva cuenta' : separada ? `Editar cuenta · ${ETIQUETA_PLAZO[cuenta.plazo].toLowerCase()}` : 'Editar cuenta', (cerrar) => {
     let emojiTocado = !nueva;
     let ahorroTocado = !nueva;
 
     const nombre = h('input', {
       type: 'text', maxlength: 40, autocomplete: 'off', placeholder: 'Ej: Galicia pesos',
-      value: cuenta?.nombre ?? '', 'aria-label': 'Nombre',
+      value: nombreActual, 'aria-label': 'Nombre',
     });
     const moneda = segmentado({
       opciones: [{ valor: 'ARS', etiqueta: 'Pesos ($)' }, { valor: 'USD', etiqueta: 'Dólares (US$)' }],
@@ -124,15 +129,22 @@ function formularioCuenta(ctx, cuenta) {
           emoji.poner(EMOJI_TIPO_CUENTA[t]);
           emojiTocado = false; // fue un cambio automático, no una elección de la persona
         }
-        if (!ahorroTocado) ahorro.poner(t === 'inversion');
+        if (!ahorroTocado) { ahorro.poner(t === 'inversion'); mostrarLibre(); }
       },
     });
     const saldo = campoMonto({ centavos: cuenta?.saldoInicial ?? 0, moneda: moneda.valor() });
     const fecha = h('input', { type: 'date', value: cuenta?.fechaSaldoInicial ?? hoy(), 'aria-label': 'Fecha del saldo inicial' });
     const ahorro = interruptor({
       texto: 'Mostrar en la pestaña Ahorro', valor: cuenta?.esAhorro ?? false,
-      alCambiar: () => { ahorroTocado = true; },
+      alCambiar: () => { ahorroTocado = true; mostrarLibre(); },
     });
+    const libre = interruptor({
+      texto: separada ? `Contar el ${ETIQUETA_PLAZO[cuenta.plazo].toLowerCase()} como dinero libre del mes` : 'Contar como dinero libre del mes',
+      valor: Boolean(cuenta?.esAhorro) && cuentaComoLibre(cuenta),
+    });
+    // Las cuentas comunes siempre cuentan como dinero libre: la opción solo aparece en las de ahorro.
+    function mostrarLibre() { libre.el.hidden = !ahorro.valor(); }
+    mostrarLibre();
     const emoji = selectorEmoji({
       valor: cuenta?.emoji ?? EMOJI_TIPO_CUENTA.banco,
       alCambiar: () => { emojiTocado = true; },
@@ -161,10 +173,11 @@ function formularioCuenta(ctx, cuenta) {
       }
       const datos = {
         tasas,
-        nombre: nombre.value.trim(),
+        nombre: separada && nombre.value.trim() ? nombreDePlazo(nombre.value, cuenta.plazo) : nombre.value.trim(),
         moneda: moneda.valor(),
         tipo: tipo.valor(),
         esAhorro: ahorro.valor(),
+        contarComoLibre: ahorro.valor() && libre.valor(),
         saldoInicial: saldo.vacio() ? 0 : saldo.valor({ permitirNegativo: true }),
         fechaSaldoInicial: fecha.value,
         emoji: emoji.valor(),
@@ -174,7 +187,19 @@ function formularioCuenta(ctx, cuenta) {
       if (datos.saldoInicial === null && !lista.length) lista.push('El saldo inicial no es válido.');
       if (lista.length) return errores.mostrar(lista);
       if (nueva) await db.crear('cuentas', { ...datos, archivada: false });
-      else await db.actualizar('cuentas', cuenta.id, datos);
+      else if (!separada) await db.actualizar('cuentas', cuenta.id, datos);
+      else {
+        const grupoNombre = nombre.value.trim();
+        const otra = partes.find((c) => c.id !== cuenta.id);
+        const { moneda: m, tipo: t, esAhorro, emoji: e, color: c } = datos;
+        const datosOtra = { nombre: nombreDePlazo(grupoNombre, otra.plazo), grupoNombre, moneda: m, tipo: t, esAhorro, emoji: e, color: c };
+        const erroresOtra = validarCuenta({ ...otra, ...datosOtra }, { cuentas: ctx.cuentas, movimientos: ctx.movimientos, idActual: otra.id });
+        if (erroresOtra.length) return errores.mostrar(erroresOtra);
+        await db.guardarLote([
+          { store: 'cuentas', accion: 'actualizar', id: cuenta.id, datos: { ...datos, grupoNombre } },
+          { store: 'cuentas', accion: 'actualizar', id: otra.id, datos: datosOtra },
+        ]);
+      }
       cerrar();
       mostrarAviso('Cuenta guardada');
       refrescarVista();
@@ -182,15 +207,17 @@ function formularioCuenta(ctx, cuenta) {
 
     async function alternarArchivo() {
       if (!cuenta.archivada) {
-        const saldoActual = saldoCuenta(cuenta, ctx.movimientos);
+        const saldoActual = (separada ? partes : [cuenta]).reduce((suma, c) => suma + saldoCuenta(c, ctx.movimientos), 0);
         const ok = await confirmar({
-          titulo: `¿Archivar "${cuenta.nombre}"?`,
+          titulo: `¿Archivar "${nombreActual}"${separada ? ' (corto y largo plazo)' : ''}?`,
           mensaje: `Deja de aparecer en los selectores y de sumarse en los totales${saldoActual !== 0 ? ` (tiene ${formatearMonto(saldoActual, cuenta.moneda)})` : ''}. El historial se conserva y podés desarchivarla cuando quieras.`,
           textoOk: 'Archivar',
         });
         if (!ok) return;
       }
-      await db.actualizar('cuentas', cuenta.id, { archivada: !cuenta.archivada });
+      await db.guardarLote((separada ? partes : [cuenta]).map((c) => ({
+        store: 'cuentas', accion: 'actualizar', id: c.id, datos: { archivada: !cuenta.archivada },
+      })));
       cerrar();
       mostrarAviso(cuenta.archivada ? 'Cuenta desarchivada' : 'Cuenta archivada');
       refrescarVista();
@@ -204,6 +231,7 @@ function formularioCuenta(ctx, cuenta) {
       campo('Saldo inicial', saldo.el, 'El saldo que tenía la cuenta cuando empezaste a usarla en la app.'),
       campo('Fecha del saldo inicial', fecha),
       ahorro.el,
+      libre.el,
       h('details', { class: 'archivadas', open: !!tasaActual },
         h('summary', {}, 'Interés diario automático'),
         campo('Tasa nominal anual (TNA, %)', tna, 'Dejalo vacío si la cuenta no rinde. Cuando cambie la tasa, poné la nueva y la fecha desde la que rige: el historial se conserva.'),
@@ -213,7 +241,9 @@ function formularioCuenta(ctx, cuenta) {
       h('div', { class: 'acciones columna' },
         h('button', { class: 'btn', type: 'submit' }, 'Guardar'),
         !nueva && h('button', { class: 'btn secundario', type: 'button', onclick: alternarArchivo },
-          cuenta.archivada ? 'Desarchivar' : 'Archivar')),
+          cuenta.archivada ? 'Desarchivar' : 'Archivar'),
+        !nueva && cuenta.esAhorro && !cuenta.archivada && !cuenta.plazo && h('button', { class: 'btn secundario', type: 'button', onclick: () => abrirSepararPlazos(cuenta.id) }, 'Separar corto y largo plazo'),
+        separada && !cuenta.archivada && h('button', { class: 'btn secundario', type: 'button', onclick: () => unirPlazos(cuenta) }, 'Unir corto y largo plazo')),
     );
   });
 }
