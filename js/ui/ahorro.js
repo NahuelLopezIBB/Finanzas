@@ -3,13 +3,13 @@
 
 import { h, reemplazar } from './dom.js';
 import { fila, segmentado } from './componentes.js';
-import { graficoEvolucion } from './grafico.js';
+import { graficoEvolucion, graficoApilado } from './grafico.js';
 import { textoRendimiento, abrirActualizarSaldo } from './formSaldo.js';
 import { listaConPlazos, abrirSepararPlazos } from './plazos.js';
 import * as db from '../db.js';
 import { formatearMonto, formatearTipoCambio, formatearFecha, nombreMes, hoy } from '../formato.js';
 import {
-  cuentasDeAhorro, saldosPorCuenta, totalAhorroConvertido, interesesPorCuenta, serieAhorro,
+  cuentasDeAhorro, saldosPorCuenta, totalAhorroConvertido, interesesPorCuenta, serieAhorro, serieAhorroPorPlazo,
   rendimientoUltimasActualizaciones,
 } from '../modelo.js';
 
@@ -78,12 +78,14 @@ function tarjetaEvolucion(ahorro, movimientos, totales, tipoCambio) {
   const mezcla = monedasUsadas.length > 1;
 
   function dibujar() {
-    const serie = serieAhorro(ahorro, movimientos, { moneda: monedaGrafico, tipoCambio, hasta: hoy() });
+    const opciones = { moneda: monedaGrafico, tipoCambio, hasta: hoy() };
+    const serie = serieAhorro(ahorro, movimientos, opciones);
+    const porPlazo = serieAhorroPorPlazo(ahorro, movimientos, opciones);
     if (serie === null) {
       contenedor.replaceChildren(h('p', { class: 'ayuda' }, 'Para ver la evolución de cuentas en pesos y en dólares juntas, cargá el tipo de cambio de referencia en Ajustes.'));
     } else {
       reemplazar(contenedor,
-        graficoEvolucion(serie, monedaGrafico),
+        porPlazo ? graficoApilado(porPlazo, monedaGrafico) : graficoEvolucion(serie, monedaGrafico),
         mezcla && h('p', { class: 'ayuda' }, `Todo expresado en ${monedaGrafico === 'USD' ? 'dólares' : 'pesos'} con el tipo de cambio de referencia actual.`));
     }
   }
