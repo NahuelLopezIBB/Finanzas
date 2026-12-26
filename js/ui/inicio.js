@@ -5,6 +5,8 @@ import { fila } from './componentes.js';
 import { filaMovimiento } from './filaMovimiento.js';
 import { abrirFormularioMovimiento } from './formMovimiento.js';
 import { abrirActualizarSaldo, abrirRegistrarInteres, textoRendimiento } from './formSaldo.js';
+import { listaConPlazos } from './plazos.js';
+import { lineaDineroLibre } from './dineroLibre.js';
 import { ETIQUETA_MONEDA } from './etiquetas.js';
 import { avisoDeRespaldo } from './respaldoUI.js';
 import { tarjetaRecurrentes } from './recurrentesUI.js';
@@ -13,7 +15,7 @@ import * as db from '../db.js';
 import { formatearMonto, hoy, mesDe, nombreMes } from '../formato.js';
 import {
   cuentasActivas, saldosPorCuenta, totalesPorMoneda, ordenarRecientesPrimero, rendimientoUltimasActualizaciones,
-  estadoPresupuestos, movimientosParaAnalisis,
+  estadoPresupuestos, movimientosParaAnalisis, dineroLibre,
 } from '../modelo.js';
 
 export async function renderInicio() {
@@ -24,12 +26,13 @@ export async function renderInicio() {
   const activas = cuentasActivas(cuentas);
   const saldos = saldosPorCuenta(cuentas, movimientos);
   const totales = totalesPorMoneda(cuentas, saldos);
+  const libre = dineroLibre(ctx, hoy());
 
   return h('div', {},
     avisoDeRespaldo({ ultimoRespaldo, hayDatos: cuentas.length > 0 || movimientos.length > 0 }),
     botonesRapidos(),
     tarjetaRecurrentes(ctx),
-    activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, movimientos)),
+    activas.length === 0 ? sinCuentas() : ['ARS', 'USD'].map((m) => tarjetaMoneda(m, activas, saldos, totales, libre, movimientos)),
     tarjetaPresupuestos(ctx),
     tarjetaTarjetasInicio(ctx),
     ultimosMovimientos(ctx));
@@ -53,21 +56,22 @@ function sinCuentas() {
     h('a', { class: 'btn bloque', href: '#ajustes' }, 'Crear una cuenta'));
 }
 
-function tarjetaMoneda(moneda, activas, saldos, totales, movimientos) {
+function tarjetaMoneda(moneda, activas, saldos, totales, libre, movimientos) {
   const deMoneda = activas.filter((c) => c.moneda === moneda).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   if (deMoneda.length === 0) return null;
   return h('section', { class: 'tarjeta' },
     h('h2', {}, `Total en ${ETIQUETA_MONEDA[moneda].toLowerCase()}`),
     h('p', { class: 'total' }, formatearMonto(totales[moneda], moneda)),
-    h('div', { class: 'lista' }, deMoneda.map((c) => bloqueCuenta(c, saldos[c.id], movimientos))));
+    lineaDineroLibre(moneda, libre[moneda]),
+    listaConPlazos(deMoneda, saldos, (c, titulo) => bloqueCuenta(c, titulo, saldos[c.id], movimientos)));
 }
 
 /** Una cuenta con su saldo, el rendimiento implícito (si hay) y el botón "Actualizar saldo" a un toque. */
-function bloqueCuenta(cuenta, saldo, movimientos) {
+function bloqueCuenta(cuenta, titulo, saldo, movimientos) {
   const rendimiento = textoRendimiento(rendimientoUltimasActualizaciones(cuenta, movimientos));
   return h('div', { class: 'bloque-cuenta' },
     fila({
-      emoji: cuenta.emoji, color: cuenta.color, titulo: cuenta.nombre,
+      emoji: cuenta.emoji, color: cuenta.color, titulo,
       detalle: rendimiento,
       derecha: h('span', { class: 'monto' }, formatearMonto(saldo, cuenta.moneda)),
     }),

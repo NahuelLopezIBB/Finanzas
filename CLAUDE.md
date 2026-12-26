@@ -189,4 +189,6 @@ Más adelante quiero sincronizar o respaldar en Google Drive, con los datos **en
 
 - Bloqueo de la app con PIN.
 
+- Créditos (deudas en cuotas). Si se implementan, sus pagos mensuales tienen que restarse del "dinero libre del mes", igual que los recurrentes y las tarjetas (`compromisosDelMes` en `modelo.js`).
+
 - Respaldo cifrado y sincronización con Google Drive (sección 8).

@@ -5,6 +5,7 @@ import { h, reemplazar } from './dom.js';
 import { fila, segmentado } from './componentes.js';
 import { graficoEvolucion } from './grafico.js';
 import { textoRendimiento, abrirActualizarSaldo } from './formSaldo.js';
+import { listaConPlazos, abrirSepararPlazos } from './plazos.js';
 import * as db from '../db.js';
 import { formatearMonto, formatearTipoCambio, formatearFecha, nombreMes, hoy } from '../formato.js';
 import {
@@ -59,14 +60,15 @@ function tarjetaTotales(totales, tipoCambio, tipoCambioFecha) {
 function tarjetaCuentas(ahorro, saldos, movimientos) {
   return h('section', { class: 'tarjeta' },
     h('h2', {}, 'Cuentas de ahorro'),
-    h('div', { class: 'lista' }, ahorro.map((c) => h('div', { class: 'bloque-cuenta' },
+    listaConPlazos(ahorro, saldos, (c, titulo) => h('div', { class: 'bloque-cuenta' },
       fila({
-        emoji: c.emoji, color: c.color, titulo: c.nombre,
+        emoji: c.emoji, color: c.color, titulo,
         detalle: textoRendimiento(rendimientoUltimasActualizaciones(c, movimientos)),
         derecha: h('span', { class: 'monto' }, formatearMonto(saldos[c.id], c.moneda)),
       }),
       h('div', { class: 'botones-cuenta' },
-        h('button', { class: 'btn chico secundario', type: 'button', onclick: () => abrirActualizarSaldo(c.id) }, 'Actualizar saldo'))))));
+        h('button', { class: 'btn chico secundario', type: 'button', onclick: () => abrirActualizarSaldo(c.id) }, 'Actualizar saldo'),
+        !c.plazo && h('button', { class: 'btn chico secundario', type: 'button', onclick: () => abrirSepararPlazos(c.id) }, 'Separar corto y largo plazo')))));
 }
 
 function tarjetaEvolucion(ahorro, movimientos, totales, tipoCambio) {
