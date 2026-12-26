@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   partesDeCuenta, agruparPorPlazo, validarSeparacion, operacionesSeparar, operacionesUnir, saldosPorCuenta,
-  rendimientoUltimasActualizaciones,
+  rendimientoUltimasActualizaciones, serieAhorro, serieAhorroPorPlazo,
 } from '../js/modelo.js';
 import { nuevoRegistro, modificarRegistro } from '../js/registros.js';
 
@@ -80,4 +80,37 @@ test('validarSeparacion', () => {
   assert.equal(v({ ...balanz, plazo: 'corto' }, 10), 1);
   assert.equal(v({ ...balanz, nombre: 'x'.repeat(35) }, 10), 1);
   assert.equal(v(balanz, 10, [balanz, { ...banco, nombre: 'balanz · LARGO plazo' }]), 1);
+});
+
+test('serieAhorroPorPlazo: largo abajo, corto arriba, y la suma coincide con el total', () => {
+  const s = separar(inicial, 70000);
+  s.movimientos.push(nuevoRegistro({ tipo: 'interes', fecha: '2026-12-28', cuentaDestinoId: 'l', monto: 500 }));
+  const ahorro = s.cuentas.filter((c) => c.esAhorro);
+  const opciones = { moneda: 'ARS', hasta: '2026-12-30' };
+  const r = serieAhorroPorPlazo(ahorro, s.movimientos, opciones);
+  assert.deepEqual(r.capas, ['largo', 'corto']);
+  assert.deepEqual(r.puntos.map((p) => [p.fecha, p.valores, p.total]), [
+    ['2026-01-01', [0, 100000], 100000],
+    ['2026-12-26', [70000, 30000], 100000],
+    ['2026-12-28', [70500, 30000], 100500],
+    ['2026-12-30', [70500, 30000], 100500],
+  ]);
+  assert.equal(r.puntos.at(-1).total, serieAhorro(ahorro, s.movimientos, opciones).at(-1).total);
+});
+
+test('serieAhorroPorPlazo: las cuentas sin separar van en su propia capa', () => {
+  const s = separar(inicial, 70000);
+  const otra = { ...balanz, id: 'o', nombre: 'Plazo fijo', saldoInicial: 900 };
+  const r = serieAhorroPorPlazo([...s.cuentas.filter((c) => c.esAhorro), otra], s.movimientos, { moneda: 'ARS', hasta: '2026-12-30' });
+  assert.deepEqual(r.capas, ['largo', 'corto', 'resto']);
+  assert.deepEqual(r.puntos.at(-1).valores, [70000, 30000, 900]);
+});
+
+test('serieAhorroPorPlazo: null si no hay cuentas separadas, falta el tipo de cambio o hay un saldo negativo', () => {
+  const ver = (cuentas, movimientos, moneda = 'ARS') => serieAhorroPorPlazo(cuentas, movimientos, { moneda, hasta: '2026-12-30' });
+  const s = separar(inicial, 70000);
+  const ahorro = s.cuentas.filter((c) => c.esAhorro);
+  assert.equal(ver([balanz], []), null);
+  assert.equal(ver(ahorro, s.movimientos, 'USD'), null);
+  assert.equal(ver(ahorro, [...s.movimientos, nuevoRegistro({ tipo: 'ajuste', fecha: '2026-12-27', cuentaDestinoId: 'b', monto: -30001 })]), null);
 });

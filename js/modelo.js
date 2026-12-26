@@ -1170,6 +1170,33 @@ export function operacionesUnir([corto, largo], { saldoLargo, fecha }) {
   return operaciones;
 }
 
+/**
+ * Evolución del ahorro por plazo, para el gráfico apilado: { capas, puntos: [{ fecha, valores, total }] }.
+ * `capas` va de abajo hacia arriba: 'largo', 'corto' y, si hay cuentas de ahorro sin separar, 'resto'
+ * (`valores` sigue ese orden). El dinero cuenta como corto o largo desde que se separó la cuenta: antes,
+ * todo figura en la original, que es la de corto plazo.
+ * Devuelve null si no hay ninguna cuenta separada, si falta el tipo de cambio para combinar monedas o si
+ * alguna capa fue negativa (no se puede apilar): en esos casos se usa la línea del total.
+ */
+export function serieAhorroPorPlazo(cuentasAhorro, movimientos, opciones) {
+  const capaDe = (c) => (partesDeCuenta(c, cuentasAhorro).length ? c.plazo : 'resto');
+  if (!cuentasAhorro.some((c) => capaDe(c) !== 'resto')) return null;
+  const capas = ['largo', 'corto', 'resto'].filter((capa) => cuentasAhorro.some((c) => capaDe(c) === capa));
+  const series = capas.map((capa) => serieAhorro(cuentasAhorro.filter((c) => capaDe(c) === capa), movimientos, opciones));
+  if (series.includes(null) || series.some((serie) => serie.some((p) => p.total < 0))) return null;
+
+  const fechas = [...new Set(series.flat().map((p) => p.fecha))].sort();
+  const indices = series.map(() => -1);
+  const puntos = fechas.map((fecha) => {
+    const valores = series.map((serie, i) => {
+      while (serie[indices[i] + 1]?.fecha <= fecha) indices[i]++;
+      return serie[indices[i]]?.total ?? 0;
+    });
+    return { fecha, valores, total: valores.reduce((a, b) => a + b, 0) };
+  });
+  return { capas, puntos };
+}
+
 // ---------------------------------------------------------------------------
 // Dinero libre del mes
 // ---------------------------------------------------------------------------
