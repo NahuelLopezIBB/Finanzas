@@ -1,10 +1,13 @@
 // Pantalla Reportes (#reportes): gasto por categoría de un mes, comparado con el anterior, y evolución de los últimos meses.
 
 import { h } from './dom.js';
-import { segmentado } from './componentes.js';
+import { segmentado, fila } from './componentes.js';
+import { abrirHoja } from './hoja.js';
+import { abrirFormularioMovimiento } from './formMovimiento.js';
+import { editarCompraTarjeta } from './tarjetas.js';
 import * as db from '../db.js';
-import { formatearMonto, hoy, mesDe, nombreMes, sumarMeses } from '../formato.js';
-import { reporteMensual, serieMensual, movimientosParaAnalisis } from '../modelo.js';
+import { etiquetaDia, formatearFecha, formatearMonto, hoy, mesDe, nombreMes, sumarMeses } from '../formato.js';
+import { reporteMensual, serieMensual, movimientosParaAnalisis, gastosDeCategoria, agruparPorDia } from '../modelo.js';
 
 // Se recuerdan mientras la app está abierta.
 const estado = { mes: null, moneda: 'ARS' };
@@ -18,6 +21,38 @@ function textoVariacion(v, { subeEsMalo = true } = {}) {
   const sube = v > 0;
   const malo = sube === subeEsMalo;
   return h('span', { class: `variacion ${malo ? 'mala' : 'buena'}` }, `${sube ? '▲' : '▼'} ${Math.abs(v)} % vs. mes anterior`);
+}
+
+/** Con qué se pagó un gasto: "💳 Visa · cuota 2 de 6 (compra del 10/12/2026)" o "🏦 Galicia". */
+function medioDePago(mov, { cuentas, tarjetas }) {
+  if (mov.compraId) {
+    const tarjeta = tarjetas.find((t) => t.id === mov.tarjetaId);
+    const { numero, de } = mov.cuota;
+    const cuota = de > 1 ? ` · cuota ${numero} de ${de}${numero > 1 ? ` (compra del ${formatearFecha(mov.fechaCompra)})` : ''}` : '';
+    return `💳 ${tarjeta?.nombre ?? 'Tarjeta'}${cuota}`;
+  }
+  const cuenta = cuentas.find((c) => c.id === mov.cuentaOrigenId);
+  return cuenta ? `${cuenta.emoji ?? ''} ${cuenta.nombre}`.trim() : '—';
+}
+
+/** Hoja con los gastos del mes de una categoría (`c` es un elemento de porCategoria), agrupados por día. */
+function abrirDetalleCategoria(c, gastos, ctx, { mes, moneda }) {
+  const nombre = c.categoria?.nombre ?? 'Sin categoría';
+  const emoji = c.categoria?.emoji ?? '❔';
+  const hoyISO = hoy();
+  // Al tocar un gasto, su formulario reemplaza el contenido de esta hoja (no hay que cerrarla antes).
+  abrirHoja(`${emoji} ${nombre}`, () => h('div', {},
+    h('p', { class: 'ayuda' }, `${nombreMes(mes)} · ${gastos.length} ${gastos.length === 1 ? 'gasto' : 'gastos'}`),
+    h('p', { class: 'total' }, formatearMonto(c.monto, moneda)),
+    agruparPorDia(gastos).map((grupo) => h('section', { class: 'tarjeta' },
+      h('h2', {}, etiquetaDia(grupo.fecha, hoyISO)),
+      h('div', { class: 'lista' }, grupo.movimientos.map((m) => fila({
+        emoji, color: c.categoria?.color,
+        titulo: m.nota || nombre,
+        detalle: medioDePago(m, ctx),
+        derecha: h('span', { class: 'monto neg' }, `-${formatearMonto(m.monto, moneda)}`),
+        alTocar: () => (m.compraId ? editarCompraTarjeta(m.compraId) : abrirFormularioMovimiento(m.tipo, { movimiento: m })),
+      })))))));
 }
 
 export async function renderReportes() {
@@ -47,12 +82,15 @@ export async function renderReportes() {
         h('h2', {}, 'Gasto por categoría'),
         r.porCategoria.length === 0
           ? h('p', { class: 'vacio' }, 'No hay gastos en este mes.')
-          : r.porCategoria.map((c) => h('div', { class: 'presupuesto' },
-            h('div', { class: 'presupuesto-cabecera' },
+          : r.porCategoria.map((c) => h('button', {
+            class: 'presupuesto categoria-reporte', type: 'button',
+            onclick: () => abrirDetalleCategoria(c, gastosDeCategoria(movimientos, cuentas, c.categoriaId, mes, moneda), { cuentas, tarjetas }, { mes, moneda }),
+          },
+            h('span', { class: 'presupuesto-cabecera' },
               h('span', {}, `${c.categoria?.emoji ?? '❔'} ${c.categoria?.nombre ?? 'Sin categoría'}`),
-              h('span', { class: 'monto' }, `${formatearMonto(c.monto, moneda)} · ${c.porcentaje} %`)),
-            h('div', { class: 'barra' }, h('div', { class: 'barra-relleno', estilo: { width: `${c.porcentaje}%`, background: c.categoria?.color ?? 'var(--primario)' } })),
-            h('div', { class: 'ayuda' }, textoVariacion(c.variacion) ?? (c.anterior === 0 ? 'Sin gastos el mes anterior' : ''))))),
+              h('span', { class: 'monto' }, `${formatearMonto(c.monto, moneda)} · ${c.porcentaje} % ›`)),
+            h('span', { class: 'barra' }, h('span', { class: 'barra-relleno', estilo: { width: `${c.porcentaje}%`, background: c.categoria?.color ?? 'var(--primario)' } })),
+            h('span', { class: 'ayuda' }, textoVariacion(c.variacion) ?? (c.anterior === 0 ? 'Sin gastos el mes anterior' : ''))))),
 
       h('section', { class: 'tarjeta' },
         h('h2', {}, 'Últimos 6 meses'),

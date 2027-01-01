@@ -506,6 +506,9 @@ a:not(.btn):not([data-tab]) { color: var(--primario); }
 .presupuesto .ayuda { margin: 4px 0 0; }
 
 /* ---------- Reportes ---------- */
+.categoria-reporte { display: block; width: 100%; min-height: 48px; padding: 4px 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.categoria-reporte:active { background: var(--superficie-2); }
+.categoria-reporte .barra, .categoria-reporte .barra-relleno, .categoria-reporte .ayuda { display: block; }
 .selector-mes { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; }
 .selector-mes strong { text-transform: capitalize; font-size: 1.1rem; }
 .selector-mes .btn { min-width: 48px; }

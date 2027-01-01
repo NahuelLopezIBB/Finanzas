@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reporteMensual, serieMensual } from '../js/modelo.js';
+import { reporteMensual, serieMensual, gastosDeCategoria, movimientosParaAnalisis } from '../js/modelo.js';
 
 const cuentas = [{ id: 'a', moneda: 'ARS' }, { id: 'u', moneda: 'USD' }];
 const cats = [{ id: 's', nombre: 'Super' }, { id: 'o', nombre: 'Ocio' }];
@@ -31,4 +31,21 @@ test('categoría borrada se agrupa como null y la serie cubre 6 meses cruzando e
   const s = serieMensual(movs, cuentas, '2026-12', 'ARS', 6);
   assert.deepEqual(s.map((x) => x.mes), ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
   assert.deepEqual([s[4].gastos, s[5].gastos, s[5].ingresos], [30000, 100000, 500000]);
+});
+
+test('detalle de una categoría: suma lo mismo que el reporte e incluye las cuotas de tarjeta del mes', () => {
+  const tarjetas = [{ id: 't', nombre: 'Visa', cuentaPagoId: 'a', diaCierre: 20, diaVencimiento: 5 }];
+  const compras = [{ id: 'k', tarjetaId: 't', fecha: '2026-11-15', monto: 30000, cuotas: 3, categoriaId: 's', nota: 'Zapas', borrado: false }];
+  const pago = g('s', 10000, '2026-12-05', 'a', { tarjetaId: 't', resumen: '2026-11', nota: 'Resumen' });
+  const lista = movimientosParaAnalisis([...movs, pago, g(undefined, 70, '2026-12-09')], compras, tarjetas);
+  const r = reporteMensual(lista, cuentas, cats, '2026-12', 'ARS');
+  for (const c of r.porCategoria) {
+    const suma = gastosDeCategoria(lista, cuentas, c.categoriaId, '2026-12', 'ARS').reduce((t, m) => t + m.monto, 0);
+    assert.equal(suma, c.monto);
+  }
+  const detalle = gastosDeCategoria(lista, cuentas, 's', '2026-12', 'ARS');
+  assert.deepEqual(detalle.map((m) => [m.fecha, m.monto]), [['2026-12-15', 10000], ['2026-12-01', 60000]]);
+  assert.deepEqual([detalle[0].compraId, detalle[0].tarjetaId, detalle[0].fechaCompra, detalle[0].cuota], ['k', 't', '2026-11-15', { numero: 2, de: 3 }]);
+  assert.deepEqual(gastosDeCategoria(lista, cuentas, 's', '2026-12', 'USD').map((m) => m.monto), [9999]);
+  assert.equal(gastosDeCategoria(lista, cuentas, null, '2026-12', 'ARS').length, 1);
 });

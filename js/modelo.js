@@ -689,7 +689,7 @@ function totalesDelMes(movimientos, cuentas, mes, moneda) {
 /**
  * Reporte de un mes ('AAAA-MM') en una moneda: totales y gasto por categoría, comparado con el mes
  * anterior. Las transferencias, cambios, intereses y ajustes no cuentan (no son gasto ni ingreso).
- * porCategoria: [{ categoria (o null si se borró), monto, porcentaje, anterior, variacion }] de mayor a menor;
+ * porCategoria: [{ categoriaId, categoria (o null si se borró), monto, porcentaje, anterior, variacion }] de mayor a menor;
  * variacion es la diferencia con el mes anterior en % (null si el mes anterior no tuvo gasto en la categoría).
  */
 export function reporteMensual(movimientos, cuentas, categorias, mes, moneda) {
@@ -700,6 +700,7 @@ export function reporteMensual(movimientos, cuentas, categorias, mes, moneda) {
     .map(([id, monto]) => {
       const anterior = previo.porCategoria.get(id) ?? 0;
       return {
+        categoriaId: id,
         categoria: categorias.find((c) => c.id === id) ?? null,
         monto,
         porcentaje: actual.gastos > 0 ? Math.round((monto * 100) / actual.gastos) : 0,
@@ -715,6 +716,16 @@ export function reporteMensual(movimientos, cuentas, categorias, mes, moneda) {
     variacionGastos: variacion(actual.gastos, previo.gastos),
     porCategoria,
   };
+}
+
+/**
+ * Gastos que forman el total de una categoría en `reporteMensual` (mismos `movimientos`, mes y moneda), del
+ * más reciente al más viejo. `categoriaId` es el de `porCategoria` (null = gastos sin categoría).
+ */
+export function gastosDeCategoria(movimientos, cuentas, categoriaId, mes, moneda) {
+  return ordenarRecientesPrimero(movimientos.filter((m) => !m.borrado && m.tipo === 'gasto' && m.fecha.startsWith(mes)
+    && (m.categoriaId ?? null) === categoriaId
+    && cuentas.find((c) => c.id === m.cuentaOrigenId)?.moneda === moneda));
 }
 
 /** Gastos e ingresos de los últimos `cantidad` meses terminando en `hasta` ('AAAA-MM'), del más viejo al más nuevo. */
@@ -1003,6 +1014,7 @@ export function esPagoDeResumen(mov) {
  * Movimientos tal como los ven los presupuestos y los reportes: el gasto de tarjeta se cuenta cuando se
  * compra, no cuando se paga el resumen. Se quitan los gastos generados al pagar un resumen y se agrega una
  * cuota por mes: la primera en el mes de la compra, las siguientes en los meses siguientes (con el mismo día).
+ * Las cuotas llevan `compraId`, `tarjetaId`, `fechaCompra` y `cuota` ({ numero, de }) para poder mostrar de dónde salen.
  */
 export function movimientosParaAnalisis(movimientos, compras, tarjetas) {
   const lista = movimientos.filter((m) => !esPagoDeResumen(m));
@@ -1015,6 +1027,7 @@ export function movimientosParaAnalisis(movimientos, compras, tarjetas) {
       lista.push({
         id: `${compra.id}#${cuota.numero}`, tipo: 'gasto', fecha: conDia(sumarMeses(compra.fecha.slice(0, 7), i), dia),
         monto: cuota.monto, categoriaId: compra.categoriaId, cuentaOrigenId: tarjeta.cuentaPagoId, nota: compra.nota ?? '', borrado: false,
+        creadoEn: compra.creadoEn, tarjetaId: tarjeta.id, compraId: compra.id, fechaCompra: compra.fecha, cuota: { numero: cuota.numero, de: cuota.de },
       });
     });
   }
